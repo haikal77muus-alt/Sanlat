@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manajemen Uang Saku Sanlat — Web Bendahara</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <!-- SheetJS CDN untuk Export/Import file .xlsx dan .csv -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.full.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar no-print">
+      <div class="topbar-brand">
+        <div class="brand-badge">Rp</div>
+        <div>
+          <h1>Uang Saku Sanlat</h1>
+          <p class="brand-sub">Sistem Bendahara Multi-Periode • Tersimpan Otomatis</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="saveStatus" class="save-pill" title="Penyimpanan lokal otomatis">● Tersimpan</span>
+        <button type="button" id="btnToggleTheme" class="btn btn-outline" title="Ganti Mode Terang / Malam">
+          🌙 Mode Malam
+        </button>
+        <button type="button" id="btnManagePeriods" class="btn btn-outline">
+          Kelola Sesi
+        </button>
+        <button type="button" id="btnSyncModal" class="btn btn-outline">
+          Sync &amp; Backup
+        </button>
+        <label for="importXlsxInput" class="btn btn-outline file-btn">
+          Import XLSX
+          <input type="file" id="importXlsxInput" accept=".xlsx,.xls" hidden />
+        </label>
+        <button type="button" id="btnExportXlsx" class="btn btn-primary">
+          Export XLSX
+        </button>
+      </div>
+    </header>
+
+    <!-- Dashboard Ringkas -->
+    <section class="dashboard-grid no-print" aria-label="Ringkasan Keuangan">
+      <article class="stat-card">
+        <span class="stat-label">Total Pemasukan</span>
+        <strong id="dashTotalIn" class="stat-value text-emerald">Rp 0</strong>
+        <span class="stat-meta" id="dashPeriodNote">Semua sesi</span>
+      </article>
+
+      <article class="stat-card">
+        <span class="stat-label">Total Pengeluaran</span>
+        <strong id="dashTotalOut" class="stat-value text-rose">Rp 0</strong>
+        <span class="stat-meta">Akumulasi transaksi</span>
+      </article>
+
+      <article class="stat-card">
+        <span class="stat-label">Saldo Mengendap</span>
+        <strong id="dashTotalBalance" class="stat-value">Rp 0</strong>
+        <span class="stat-meta">Total kas peserta</span>
+      </article>
+
+      <article class="stat-card">
+        <span class="stat-label">Peserta Aktif / Arsip</span>
+        <strong id="dashParticipantCount" class="stat-value">0 / 0</strong>
+        <span class="stat-meta">Non-destruktif arsip</span>
+      </article>
+
+      <article class="stat-card stat-card-alert" id="cardMinusFilter" role="button" tabindex="0" title="Klik untuk filter peserta bersaldo minus">
+        <span class="stat-label">Saldo Minus / Tunggakan</span>
+        <strong id="dashMinusCount" class="stat-value text-rose">0</strong>
+        <span class="stat-meta">Klik untuk filter</span>
+      </article>
+    </section>
+
+    <!-- Navigasi Cepat Peserta -->
+    <section class="nav-bar card no-print" aria-label="Navigasi Peserta">
+      <div class="nav-row">
+        <div class="search-wrap">
+          <input
+            type="search"
+            id="searchParticipant"
+            placeholder="Cari nama atau nomor peserta..."
+            autocomplete="off"
+          />
+        </div>
+
+        <div class="filter-pills" role="group" aria-label="Filter status peserta">
+          <button type="button" class="pill active" data-filter="all">Semua</button>
+          <button type="button" class="pill" data-filter="active">Aktif</button>
+          <button type="button" class="pill" data-filter="archived">Arsip</button>
+          <button type="button" class="pill pill-danger" data-filter="minus">Saldo Minus</button>
+        </div>
+
+        <div class="quick-jump">
+          <button type="button" id="btnPrevParticipant" class="btn btn-icon" title="Peserta sebelumnya">◀</button>
+          <select id="selectParticipant" aria-label="Pilih nomor peserta"></select>
+          <button type="button" id="btnNextParticipant" class="btn btn-icon" title="Peserta berikutnya">▶</button>
+          <button type="button" id="btnAddParticipant" class="btn btn-secondary">+ Peserta</button>
+        </div>
+      </div>
+
+      <!-- Chip daftar peserta sesuai filter -->
+      <div id="participantChips" class="participant-chips"></div>
+    </section>
+
+    <!-- Area Utama: Form Input Cepat + Buku Saku Peserta -->
+    <main class="workspace-grid">
+      <!-- Panel Kiri: Input Transaksi Cepat & Rekap Sesi -->
+      <aside class="sidebar-panel no-print">
+        <section class="card form-card">
+          <div class="card-head">
+            <h2 id="formTitle">Input Transaksi Cepat</h2>
+            <span id="editingBadge" class="badge badge-info hidden">Mode Edit Baris</span>
+          </div>
+
+          <form id="txForm" class="tx-form">
+            <div class="form-row-2">
+              <div class="field">
+                <label for="txParticipant">Peserta</label>
+                <select id="txParticipant" required></select>
+              </div>
+              <div class="field">
+                <label for="txPeriod">Periode / Sesi</label>
+                <select id="txPeriod" required></select>
+              </div>
+            </div>
+
+            <div class="form-row-2">
+              <div class="field">
+                <label for="txRowNo">Nomor Baris</label>
+                <input type="number" id="txRowNo" min="1" required />
+              </div>
+              <div class="field">
+                <label for="txDate">Tanggal</label>
+                <input type="date" id="txDate" required />
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="txDesc">Keterangan</label>
+              <input
+                type="text"
+                id="txDesc"
+                placeholder="Contoh: Setoran awal, Jajan sore, Infak"
+                maxlength="120"
+              />
+            </div>
+
+            <div class="form-row-2">
+              <div class="field">
+                <label for="txIn">Pemasukan (Rp)</label>
+                <input type="number" id="txIn" min="0" step="100" placeholder="0" />
+              </div>
+              <div class="field">
+                <label for="txOut">Pengeluaran (Rp)</label>
+                <input type="number" id="txOut" min="0" step="100" placeholder="0" />
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" id="btnSaveTx" class="btn btn-primary btn-block">
+                Simpan Transaksi
+              </button>
+              <button type="button" id="btnCancelEdit" class="btn btn-outline hidden">
+                Batal
+              </button>
+              <button type="button" id="btnDeleteTx" class="btn btn-danger hidden">
+                Kosongkan Baris
+              </button>
+            </div>
+            <p class="form-hint">
+              Tip: Klik baris mana saja pada tabel di sebelah kanan untuk mengedit atau mengosongkan transaksi.
+            </p>
+          </form>
+        </section>
+
+        <!-- Rekap Multi-Periode untuk Peserta Terpilih & Gabungan -->
+        <section class="card recap-card">
+          <div class="card-head">
+            <h2>Rekap Periode / Sesi</h2>
+            <span class="badge badge-neutral" id="recapScopeLabel">Peserta Aktif</span>
+          </div>
+          <div id="periodRecapList" class="period-recap-list"></div>
+        </section>
+      </aside>
+
+      <!-- Panel Kanan: Buku Saku Peserta (Format WAJIB 6 Kolom) -->
+      <section class="card ledger-card" aria-label="Buku Saku Peserta">
+        <!-- Banner status Arsip / Saldo Minus -->
+        <div id="ledgerAlerts" class="ledger-alerts no-print"></div>
+
+        <!-- Header Buku Saku sesuai format Excel -->
+        <div class="ledger-header">
+          <div class="ledger-identity">
+            <div class="nama-line">
+              <span class="nama-label">NAMA :</span>
+              <span id="ledgerParticipantName" class="nama-value">-</span>
+              <span id="ledgerParticipantNo" class="nama-no-badge">No. 1</span>
+              <span id="ledgerStatusBadge" class="badge badge-active">Aktif</span>
+            </div>
+            <p class="ledger-sub" id="ledgerPeriodSummary">
+              Menampilkan seluruh sesi • 20 baris default
+            </p>
+          </div>
+
+          <div class="ledger-actions no-print">
+            <button type="button" id="btnEditParticipant" class="btn btn-outline btn-sm">
+              Edit Nama
+            </button>
+            <button type="button" id="btnToggleArchive" class="btn btn-outline btn-sm">
+              Arsipkan
+            </button>
+            <button type="button" id="btnExportCsv" class="btn btn-outline btn-sm">
+              Export CSV
+            </button>
+            <button type="button" id="btnPrint" class="btn btn-secondary btn-sm">
+              Print / PDF
+            </button>
+          </div>
+        </div>
+
+        <!-- Filter tampilan sesi (tidak mengubah struktur 6 kolom tabel) -->
+        <div class="ledger-period-bar no-print">
+          <span class="period-bar-label">Tampilan Sesi:</span>
+          <div id="ledgerPeriodTabs" class="period-tabs"></div>
+        </div>
+
+        <!-- TABEL UTAMA: WAJIB 6 KOLOM PERSIS -->
+        <div class="table-responsive">
+          <table class="ledger-table" id="ledgerTable">
+            <thead>
+              <tr>
+                <th class="col-no">NO</th>
+                <th class="col-date">TANGGAL</th>
+                <th class="col-desc">KETERANGAN</th>
+                <th class="col-num">PEMASUKAN</th>
+                <th class="col-num">PENGELUARAN</th>
+                <th class="col-num">UANG</th>
+              </tr>
+            </thead>
+            <tbody id="ledgerBody"></tbody>
+          </table>
+        </div>
+
+        <!-- Footer Buku Saku -->
+        <div class="ledger-footer">
+          <div class="ledger-footer-left no-print">
+            <button type="button" id="btnAddRow" class="btn btn-outline btn-sm">
+              + Tambah Baris
+            </button>
+          </div>
+          <div class="ledger-totals">
+            <div class="total-item">
+              <span>Total Pemasukan</span>
+              <strong id="ledgerTotalIn" class="text-emerald">Rp 0</strong>
+            </div>
+            <div class="total-item">
+              <span>Total Pengeluaran</span>
+              <strong id="ledgerTotalOut" class="text-rose">Rp 0</strong>
+            </div>
+            <div class="total-item total-balance">
+              <span>Sisa Saldo</span>
+              <strong id="ledgerFinalBalance">Rp 0</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal Tambah / Edit Peserta -->
+  <div id="modalParticipant" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalParticipantTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="modalParticipantTitle">Tambah Peserta</h3>
+        <button type="button" class="btn-close" data-close="modalParticipant">×</button>
+      </div>
+      <form id="participantForm" class="modal-body">
+        <div class="field">
+          <label for="partNoInput">Nomor Peserta</label>
+          <input type="number" id="partNoInput" min="1" required />
+        </div>
+        <div class="field">
+          <label for="partNameInput">Nama Peserta</label>
+          <input type="text" id="partNameInput" placeholder="Masukkan nama lengkap peserta" required maxlength="80" />
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn btn-outline" data-close="modalParticipant">Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Kelola Periode / Sesi Acara -->
+  <div id="modalPeriods" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalPeriodsTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="modalPeriodsTitle">Kelola Periode / Sesi Acara</h3>
+        <button type="button" class="btn-close" data-close="modalPeriods">×</button>
+      </div>
+      <div class="modal-body">
+        <form id="addPeriodForm" class="inline-form">
+          <input type="text" id="newPeriodName" placeholder="Contoh: Hari 3 / Sesi Malam" required maxlength="40" />
+          <button type="submit" class="btn btn-primary">Tambah</button>
+        </form>
+        <ul id="periodManageList" class="period-manage-list"></ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Sinkronisasi & Backup Lintas Perangkat -->
+  <div id="modalSync" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalSyncTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-box modal-lg">
+      <div class="modal-head">
+        <h3 id="modalSyncTitle">Sinkronisasi &amp; Backup Lintas Perangkat</h3>
+        <button type="button" class="btn-close" data-close="modalSync">×</button>
+      </div>
+      <div class="modal-body sync-sections">
+        <div class="sync-block">
+          <h4>1. Backup &amp; Restore JSON (Pindah HP ↔ Laptop)</h4>
+          <p class="muted">Simpan seluruh data peserta, sesi, dan riwayat transaksi ke file JSON atau pulihkan dari perangkat lain.</p>
+          <div class="btn-group">
+            <button type="button" id="btnExportJson" class="btn btn-primary">Download Backup JSON</button>
+            <label for="importJsonInput" class="btn btn-outline file-btn">
+              Restore dari JSON
+              <input type="file" id="importJsonInput" accept=".json" hidden />
+            </label>
+          </div>
+        </div>
+
+        <div class="sync-block">
+          <h4>2. Export / Import CSV (Google Sheets)</h4>
+          <p class="muted">Export seluruh transaksi ke CSV untuk dibuka di Google Sheets, atau import kembali CSV berformat standar.</p>
+          <div class="btn-group">
+            <button type="button" id="btnExportAllCsv" class="btn btn-secondary">Export Semua ke CSV</button>
+            <label for="importCsvInput" class="btn btn-outline file-btn">
+              Import CSV
+              <input type="file" id="importCsvInput" accept=".csv" hidden />
+            </label>
+          </div>
+        </div>
+
+        <div class="sync-block">
+          <h4>3. Sinkronisasi Google Sheets Webhook (Opsional)</h4>
+          <p class="muted">Tempel URL Web App Google Apps Script Anda untuk kirim/ambil snapshot data langsung antar perangkat.</p>
+          <div class="field">
+            <input type="url" id="gsheetUrlInput" placeholder="https://script.google.com/macros/s/.../exec" />
+          </div>
+          <div class="btn-group">
+            <button type="button" id="btnSaveGsheetUrl" class="btn btn-outline">Simpan URL</button>
+            <button type="button" id="btnPushGsheet" class="btn btn-primary">Kirim ke Sheets</button>
+            <button type="button" id="btnPullGsheet" class="btn btn-secondary">Tarik dari Sheets</button>
+          </div>
+          <p id="gsheetSyncMsg" class="muted small"></p>
+        </div>
+
+        <div class="sync-block danger-zone">
+          <h4>Reset Data Demo</h4>
+          <p class="muted">Kembalikan data ke seed awal (20 peserta default + contoh transaksi Peserta 1).</p>
+          <button type="button" id="btnResetDemo" class="btn btn-danger btn-sm">Reset ke Seed Awal</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notifikasi -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="script.js"></script>
+</body>
+</html>
