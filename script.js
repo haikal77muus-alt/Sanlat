@@ -12,14 +12,15 @@ const THEME_KEY = 'sanlat_theme_v1';
 const DEFAULT_ROW_COUNT = 20;
 
 /** Membuat slot baris kosong default 1..count */
-function createEmptyRows(count = DEFAULT_ROW_COUNT) {
+function createEmptyRows(count = DEFAULT_ROW_COUNT, pos = 'SAKU') {
+  const cleanPos = normalizePos(pos);
   return Array.from({ length: count }, (_, idx) => ({
     no: idx + 1,
     tanggal: '',
     keterangan: '',
     pemasukan: 0,
     pengeluaran: 0,
-    pos: 'SAKU'
+    pos: cleanPos
   }));
 }
 
@@ -27,7 +28,8 @@ function createEmptyRows(count = DEFAULT_ROW_COUNT) {
 function createSeedData() {
   const participants = Array.from({ length: 20 }, (_, idx) => {
     const no = idx + 1;
-    const rows = createEmptyRows(DEFAULT_ROW_COUNT);
+    const rows = createEmptyRows(DEFAULT_ROW_COUNT, 'SAKU');
+    const laundryRows = createEmptyRows(DEFAULT_ROW_COUNT, 'LAUNDRY');
 
     if (no === 1) {
       rows[0] = {
@@ -53,7 +55,8 @@ function createSeedData() {
       no,
       name: `Peserta ${no}`,
       archived: false,
-      rows
+      rows,
+      laundryRows
     };
   });
 
@@ -61,7 +64,7 @@ function createSeedData() {
     participants,
     selectedParticipantId: 'p-1',
     activeFilter: 'all', // all | active | archived | minus
-    activeView: 'ledger' // ledger | rekap
+    activeView: 'ledger' // ledger | laundry | rekap
   };
 }
 
@@ -77,30 +80,100 @@ function normalizePos(val) {
   return String(val || '').toUpperCase() === 'LAUNDRY' ? 'LAUNDRY' : 'SAKU';
 }
 
-/** Migrasi aman data lama: abaikan properti sesi/periode jika masih ada di localStorage */
+/** Mengambil pos buku yang sedang aktif di tab Buku Saku / Buku Laundry */
+function getActiveBookPos() {
+  return state.activeView === 'laundry' ? 'LAUNDRY' : 'SAKU';
+}
+
+/** Mengambil array baris sesuai pos ('SAKU' -> rows, 'LAUNDRY' -> laundryRows) */
+function getBookRows(participant, pos = 'SAKU') {
+  const cleanPos = normalizePos(pos);
+  if (cleanPos === 'LAUNDRY') {
+    if (!Array.isArray(participant.laundryRows)) {
+      participant.laundryRows = createEmptyRows(DEFAULT_ROW_COUNT, 'LAUNDRY');
+    }
+    return participant.laundryRows;
+  }
+  if (!Array.isArray(participant.rows)) {
+    participant.rows = createEmptyRows(DEFAULT_ROW_COUNT, 'SAKU');
+  }
+  return participant.rows;
+}
+
+/** Migrasi aman data lama: abaikan sesi/periode & pisahkan transaksi LAUNDRY ke laundryRows */
 function sanitizeState(parsed) {
-  const participants = parsed.participants.map((p, idx) => ({
-    id: p.id || `p-${p.no || idx + 1}`,
-    no: Number(p.no) || idx + 1,
-    name: String(p.name || `Peserta ${idx + 1}`),
-    archived: Boolean(p.archived),
-    rows: Array.isArray(p.rows)
-      ? p.rows.map((r, rIdx) => ({
-          no: Number(r.no) || rIdx + 1,
-          tanggal: r.tanggal ? String(r.tanggal) : '',
-          keterangan: r.keterangan ? String(r.keterangan) : '',
-          pemasukan: Number(r.pemasukan) || 0,
-          pengeluaran: Number(r.pengeluaran) || 0,
-          pos: normalizePos(r.pos)
-        }))
-      : createEmptyRows(DEFAULT_ROW_COUNT)
-  }));
+  const participants = parsed.participants.map((p, idx) => {
+    const rawRows = Array.isArray(p.rows) ? p.rows : [];
+    const rawLaundry = Array.isArray(p.laundryRows) ? p.laundryRows : [];
+
+    const sakuRows = [];
+    const laundryRows = rawLaundry.map((r, rIdx) => ({
+      no: Number(r.no) || rIdx + 1,
+      tanggal: r.tanggal ? String(r.tanggal) : '',
+      keterangan: r.keterangan ? String(r.keterangan) : '',
+      pemasukan: Number(r.pemasukan) || 0,
+      pengeluaran: Number(r.pengeluaran) || 0,
+      pos: 'LAUNDRY'
+    }));
+
+    rawRows.forEach((r) => {
+      const normalized = {
+        no: Number(r.no) || 1,
+        tanggal: r.tanggal ? String(r.tanggal) : '',
+        keterangan: r.keterangan ? String(r.keterangan) : '',
+        pemasukan: Number(r.pemasukan) || 0,
+        pengeluaran: Number(r.pengeluaran) || 0,
+        pos: normalizePos(r.pos)
+      };
+      if (normalized.pos === 'LAUNDRY' && !Array.isArray(p.laundryRows)) {
+        if (isRowFilled(normalized)) {
+          laundryRows.push({ ...normalized, no: laundryRows.length + 1 });
+        }
+      } else {
+        sakuRows.push({ ...normalized, pos: 'SAKU', no: sakuRows.length + 1 });
+      }
+    });
+
+    while (sakuRows.length < DEFAULT_ROW_COUNT) {
+      sakuRows.push({
+        no: sakuRows.length + 1,
+        tanggal: '',
+        keterangan: '',
+        pemasukan: 0,
+        pengeluaran: 0,
+        pos: 'SAKU'
+      });
+    }
+    while (laundryRows.length < DEFAULT_ROW_COUNT) {
+      laundryRows.push({
+        no: laundryRows.length + 1,
+        tanggal: '',
+        keterangan: '',
+        pemasukan: 0,
+        pengeluaran: 0,
+        pos: 'LAUNDRY'
+      });
+    }
+
+    return {
+      id: p.id || `p-${p.no || idx + 1}`,
+      no: Number(p.no) || idx + 1,
+      name: String(p.name || `Peserta ${idx + 1}`),
+      archived: Boolean(p.archived),
+      rows: sakuRows,
+      laundryRows
+    };
+  });
+
+  const validView = ['ledger', 'laundry', 'rekap'].includes(parsed.activeView)
+    ? parsed.activeView
+    : 'ledger';
 
   return {
     participants,
     selectedParticipantId: parsed.selectedParticipantId || participants[0].id,
     activeFilter: parsed.activeFilter || 'all',
-    activeView: parsed.activeView === 'rekap' ? 'rekap' : 'ledger'
+    activeView: validView
   };
 }
 
@@ -150,13 +223,14 @@ function isRowFilled(row) {
  * - Baris 1: PEMASUKAN - PENGELUARAN
  * - Baris berikutnya: saldo_sebelumnya + PEMASUKAN - PENGELUARAN
  */
-function computeParticipantLedger(participant) {
+function computeParticipantLedger(participant, pos = 'SAKU') {
+  const bookRows = getBookRows(participant, pos);
   let running = 0;
   let totalIn = 0;
   let totalOut = 0;
   let lastFilledIndex = -1;
 
-  const computedRows = participant.rows.map((row, idx) => {
+  const computedRows = bookRows.map((row, idx) => {
     const pemasukan = Number(row.pemasukan) || 0;
     const pengeluaran = Number(row.pengeluaran) || 0;
     running = (idx === 0 ? 0 : running) + pemasukan - pengeluaran;
@@ -185,39 +259,23 @@ function computeParticipantLedger(participant) {
   };
 }
 
-/** Ringkasan per pos (SAKU vs LAUNDRY) dari satu sumber data (participant.rows) tanpa dobel hitung */
+/** Ringkasan per pos (SAKU vs LAUNDRY) dari buku terpisah tanpa dobel hitung */
 function computeParticipantPosSummary(participant) {
-  let sakuIn = 0;
-  let sakuOut = 0;
-  let laundryIn = 0;
-  let laundryOut = 0;
-
-  participant.rows.forEach((row) => {
-    const pos = normalizePos(row.pos);
-    const inc = Number(row.pemasukan) || 0;
-    const out = Number(row.pengeluaran) || 0;
-    if (pos === 'LAUNDRY') {
-      laundryIn += inc;
-      laundryOut += out;
-    } else {
-      sakuIn += inc;
-      sakuOut += out;
-    }
-  });
-
+  const saku = computeParticipantLedger(participant, 'SAKU');
+  const laundry = computeParticipantLedger(participant, 'LAUNDRY');
   return {
-    sakuIn,
-    sakuOut,
-    sakuSisa: sakuIn - sakuOut,
-    laundryIn,
-    laundryOut,
-    laundrySisa: laundryIn - laundryOut
+    sakuIn: saku.totalIn,
+    sakuOut: saku.totalOut,
+    sakuSisa: saku.balance,
+    laundryIn: laundry.totalIn,
+    laundryOut: laundry.totalOut,
+    laundrySisa: laundry.balance
   };
 }
 
 /**
- * Sinkronisasi balik dari Rekap Saku & Laundry -> Buku Saku:
- * Menyesuaikan pemasukan awal/penyesuaian pada pos terkait tanpa dobel hitung.
+ * Sinkronisasi balik dari Rekap Saku & Laundry -> Buku Saku / Buku Laundry:
+ * Menyesuaikan pemasukan awal/penyesuaian pada buku terkait tanpa dobel hitung.
  */
 function adjustPosOpeningBalance(participant, pos, targetTotalIn) {
   const cleanPos = normalizePos(pos);
@@ -227,26 +285,23 @@ function adjustPosOpeningBalance(participant, pos, targetTotalIn) {
   const diff = target - current;
   if (diff === 0) return;
 
+  const bookRows = getBookRows(participant, cleanPos);
   const initPattern = cleanPos === 'LAUNDRY'
     ? /laundry awal|saldo awal|penyesuaian laundry/i
     : /saku awal|saldo awal|penyesuaian saku/i;
 
-  let targetRow = participant.rows.find(
-    (r) => normalizePos(r.pos) === cleanPos && initPattern.test(r.keterangan || '')
-  );
+  let targetRow = bookRows.find((r) => initPattern.test(r.keterangan || ''));
 
   if (!targetRow) {
-    targetRow = participant.rows.find(
-      (r) => normalizePos(r.pos) === cleanPos && Number(r.pemasukan) > 0 && Number(r.pengeluaran) === 0
-    );
+    targetRow = bookRows.find((r) => Number(r.pemasukan) > 0 && Number(r.pengeluaran) === 0);
   }
 
   if (targetRow) {
     targetRow.pemasukan = Math.max(0, (Number(targetRow.pemasukan) || 0) + diff);
   } else if (diff > 0) {
-    const emptyNo = getNextEmptyRowNo(participant);
-    ensureRowCapacity(participant, emptyNo);
-    participant.rows[emptyNo - 1] = {
+    const emptyNo = getNextEmptyRowNo(participant, cleanPos);
+    ensureRowCapacity(participant, emptyNo, cleanPos);
+    bookRows[emptyNo - 1] = {
       no: emptyNo,
       tanggal: new Date().toISOString().slice(0, 10),
       keterangan: cleanPos === 'LAUNDRY' ? 'Uang Laundry Awal' : 'Uang Saku Awal',
@@ -255,11 +310,9 @@ function adjustPosOpeningBalance(participant, pos, targetTotalIn) {
       pos: cleanPos
     };
   } else {
-    // Jika pengurangan melebihi baris tunggal, kurangi dari baris pemasukan pos tersebut
     let remaining = -diff;
-    for (let i = participant.rows.length - 1; i >= 0 && remaining > 0; i--) {
-      const r = participant.rows[i];
-      if (normalizePos(r.pos) !== cleanPos) continue;
+    for (let i = bookRows.length - 1; i >= 0 && remaining > 0; i--) {
+      const r = bookRows[i];
       const curIn = Number(r.pemasukan) || 0;
       if (curIn > 0) {
         const take = Math.min(curIn, remaining);
@@ -283,9 +336,10 @@ function getSelectedParticipant() {
   return found;
 }
 
-function getNextEmptyRowNo(participant) {
-  const emptyRow = participant.rows.find((r) => !isRowFilled(r));
-  return emptyRow ? emptyRow.no : participant.rows.length + 1;
+function getNextEmptyRowNo(participant, pos = getActiveBookPos()) {
+  const bookRows = getBookRows(participant, pos);
+  const emptyRow = bookRows.find((r) => !isRowFilled(r));
+  return emptyRow ? emptyRow.no : bookRows.length + 1;
 }
 
 function showToast(message) {
@@ -321,7 +375,8 @@ function addOrUpdateParticipant(no, name) {
       no: num,
       name: cleanName,
       archived: false,
-      rows: createEmptyRows(DEFAULT_ROW_COUNT)
+      rows: createEmptyRows(DEFAULT_ROW_COUNT, 'SAKU'),
+      laundryRows: createEmptyRows(DEFAULT_ROW_COUNT, 'LAUNDRY')
     };
     state.participants.push(newPart);
     sortParticipants();
@@ -358,15 +413,17 @@ function toggleArchiveSelected() {
 /* ==========================================================================
    5. TRANSACTION CRUD & RUNNING BALANCE
    ========================================================================== */
-function ensureRowCapacity(participant, targetRowNo) {
-  while (participant.rows.length < targetRowNo) {
-    participant.rows.push({
-      no: participant.rows.length + 1,
+function ensureRowCapacity(participant, targetRowNo, pos = getActiveBookPos()) {
+  const cleanPos = normalizePos(pos);
+  const bookRows = getBookRows(participant, cleanPos);
+  while (bookRows.length < targetRowNo) {
+    bookRows.push({
+      no: bookRows.length + 1,
       tanggal: '',
       keterangan: '',
       pemasukan: 0,
       pengeluaran: 0,
-      pos: 'SAKU'
+      pos: cleanPos
     });
   }
 }
@@ -384,8 +441,9 @@ function saveTransactionFromForm(e) {
   const participant = state.participants.find((p) => p.id === partId);
   if (!participant || !rowNo || rowNo < 1) return;
 
-  ensureRowCapacity(participant, rowNo);
-  participant.rows[rowNo - 1] = {
+  const bookRows = getBookRows(participant, pos);
+  ensureRowCapacity(participant, rowNo, pos);
+  bookRows[rowNo - 1] = {
     no: rowNo,
     tanggal,
     keterangan,
@@ -395,21 +453,23 @@ function saveTransactionFromForm(e) {
   };
 
   state.selectedParticipantId = participant.id;
+  state.activeView = pos === 'LAUNDRY' ? 'laundry' : 'ledger';
   resetFormEditMode(participant);
   saveState();
   renderAll();
-  showToast(`Baris #${rowNo} (${participant.name} - ${pos}) tersimpan.`);
+  showToast(`Baris #${rowNo} (${participant.name} - ${pos === 'LAUNDRY' ? 'Buku Laundry' : 'Buku Saku'}) tersimpan.`);
 }
 
 function selectRowForEdit(rowNo) {
   const participant = getSelectedParticipant();
   if (!participant) return;
-  const row = participant.rows[rowNo - 1];
+  const pos = getActiveBookPos();
+  const row = getBookRows(participant, pos)[rowNo - 1];
   if (!row) return;
 
   editingRowNo = rowNo;
   document.getElementById('txParticipant').value = participant.id;
-  document.getElementById('txPos').value = normalizePos(row.pos);
+  document.getElementById('txPos').value = pos;
   document.getElementById('txRowNo').value = row.no;
   document.getElementById('txDate').value = row.tanggal || new Date().toISOString().slice(0, 10);
   document.getElementById('txDesc').value = row.keterangan || '';
@@ -428,15 +488,17 @@ function clearEditingRow() {
   if (!editingRowNo) return;
   const participant = getSelectedParticipant();
   if (!participant) return;
+  const pos = getActiveBookPos();
+  const bookRows = getBookRows(participant, pos);
   const idx = editingRowNo - 1;
-  if (participant.rows[idx]) {
-    participant.rows[idx] = {
+  if (bookRows[idx]) {
+    bookRows[idx] = {
       no: editingRowNo,
       tanggal: '',
       keterangan: '',
       pemasukan: 0,
       pengeluaran: 0,
-      pos: 'SAKU'
+      pos
     };
   }
   const clearedNo = editingRowNo;
@@ -447,18 +509,19 @@ function clearEditingRow() {
 }
 
 function resetFormEditMode(participant = getSelectedParticipant()) {
+  const pos = getActiveBookPos();
   editingRowNo = null;
   document.getElementById('editingBadge').classList.add('hidden');
   document.getElementById('btnCancelEdit').classList.add('hidden');
   document.getElementById('btnDeleteTx').classList.add('hidden');
   document.getElementById('btnSaveTx').textContent = 'Simpan Transaksi';
-  document.getElementById('txPos').value = 'SAKU';
+  document.getElementById('txPos').value = pos;
   document.getElementById('txDesc').value = '';
   document.getElementById('txIn').value = '';
   document.getElementById('txOut').value = '';
   if (participant) {
     document.getElementById('txParticipant').value = participant.id;
-    document.getElementById('txRowNo').value = getNextEmptyRowNo(participant);
+    document.getElementById('txRowNo').value = getNextEmptyRowNo(participant, pos);
   }
   if (!document.getElementById('txDate').value) {
     document.getElementById('txDate').value = new Date().toISOString().slice(0, 10);
@@ -466,16 +529,17 @@ function resetFormEditMode(participant = getSelectedParticipant()) {
 }
 
 /* ==========================================================================
-   6. RENDERING (Dashboard, Navigation, Buku Saku, Rekap Saku & Laundry)
+   6. RENDERING (Dashboard, Navigation, Buku Saku, Buku Laundry, Rekap)
    ========================================================================== */
 function setActiveView(view) {
-  state.activeView = view === 'rekap' ? 'rekap' : 'ledger';
+  const validView = ['ledger', 'laundry', 'rekap'].includes(view) ? view : 'ledger';
+  state.activeView = validView;
   saveState();
-  const isRekap = state.activeView === 'rekap';
+  const isRekap = validView === 'rekap';
   document.getElementById('ledgerView').classList.toggle('hidden', isRekap);
   document.getElementById('rekapView').classList.toggle('hidden', !isRekap);
   document.querySelectorAll('.view-tabs .view-tab').forEach((btn) => {
-    const active = btn.dataset.view === state.activeView;
+    const active = btn.dataset.view === validView;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-selected', String(active));
   });
@@ -499,13 +563,13 @@ function renderDashboard() {
   let minusCount = 0;
 
   state.participants.forEach((p) => {
-    const summary = computeParticipantLedger(p);
-    totalIn += summary.totalIn;
-    totalOut += summary.totalOut;
-    totalBalance += summary.balance;
+    const s = computeParticipantPosSummary(p);
+    totalIn += s.sakuIn + s.laundryIn;
+    totalOut += s.sakuOut + s.laundryOut;
+    totalBalance += s.sakuSisa + s.laundrySisa;
     if (p.archived) archivedCount += 1;
     else activeCount += 1;
-    if (summary.isMinus) minusCount += 1;
+    if (s.sakuSisa < 0 || s.laundrySisa < 0) minusCount += 1;
   });
 
   document.getElementById('dashTotalIn').textContent = formatRupiah(totalIn);
@@ -520,11 +584,13 @@ function renderDashboard() {
 
 function getFilteredParticipants() {
   const query = document.getElementById('searchParticipant').value.trim().toLowerCase();
+  const pos = getActiveBookPos();
   return state.participants.filter((p) => {
-    const ledger = computeParticipantLedger(p);
+    const s = computeParticipantPosSummary(p);
+    const hasMinus = pos === 'LAUNDRY' ? s.laundrySisa < 0 : s.sakuSisa < 0;
     if (state.activeFilter === 'active' && p.archived) return false;
     if (state.activeFilter === 'archived' && !p.archived) return false;
-    if (state.activeFilter === 'minus' && !ledger.isMinus) return false;
+    if (state.activeFilter === 'minus' && !(hasMinus || s.sakuSisa < 0 || s.laundrySisa < 0)) return false;
 
     if (query) {
       const matchName = p.name.toLowerCase().includes(query);
@@ -564,7 +630,7 @@ function renderNavigation() {
   }
 
   filtered.forEach((p) => {
-    const ledger = computeParticipantLedger(p);
+    const ledger = computeParticipantLedger(p, getActiveBookPos());
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'p-chip';
@@ -584,6 +650,7 @@ function renderNavigation() {
 
 function renderFormDropdowns() {
   const partSelect = document.getElementById('txParticipant');
+  const pos = getActiveBookPos();
   const currentPartVal = state.selectedParticipantId;
 
   partSelect.innerHTML = '';
@@ -596,19 +663,28 @@ function renderFormDropdowns() {
   partSelect.value = currentPartVal;
 
   if (!editingRowNo) {
+    document.getElementById('txPos').value = pos;
     const p = getSelectedParticipant();
-    if (p) document.getElementById('txRowNo').value = getNextEmptyRowNo(p);
+    if (p) document.getElementById('txRowNo').value = getNextEmptyRowNo(p, pos);
   }
 }
 
 function renderLedger() {
   const participant = getSelectedParticipant();
   if (!participant) return;
-  const ledger = computeParticipantLedger(participant);
+  const pos = getActiveBookPos();
+  const isLaundry = pos === 'LAUNDRY';
+  const ledger = computeParticipantLedger(participant, pos);
 
   // Header NAMA :
   document.getElementById('ledgerParticipantName').textContent = participant.name;
   document.getElementById('ledgerParticipantNo').textContent = `No. ${participant.no}`;
+
+  const bookBadge = document.getElementById('ledgerBookBadge');
+  if (bookBadge) {
+    bookBadge.textContent = isLaundry ? 'Buku Laundry' : 'Buku Uang Saku';
+    bookBadge.className = 'badge ' + (isLaundry ? 'badge-archived' : 'badge-info');
+  }
 
   const statusBadge = document.getElementById('ledgerStatusBadge');
   statusBadge.className = 'badge ' + (participant.archived ? 'badge-archived' : 'badge-active');
@@ -618,7 +694,7 @@ function renderLedger() {
   btnArchive.textContent = participant.archived ? 'Pulihkan' : 'Arsipkan';
 
   document.getElementById('ledgerPeriodSummary').textContent =
-    `Buku saku transaksi • ${participant.rows.length} slot baris`;
+    `${isLaundry ? 'Buku transaksi laundry' : 'Buku saku transaksi'} • ${ledger.rows.length} slot baris`;
 
   // Alert Banners (Arsip & Saldo Minus)
   const alertsEl = document.getElementById('ledgerAlerts');
@@ -636,7 +712,7 @@ function renderLedger() {
   if (ledger.isMinus) {
     const div = document.createElement('div');
     div.className = 'alert-banner alert-minus';
-    div.innerHTML = `<span>⚠ Perhatian: Saldo peserta minus / ada tunggakan sebesar <strong>${formatRupiah(ledger.balance)}</strong>.</span>`;
+    div.innerHTML = `<span>⚠ Perhatian: Saldo ${isLaundry ? 'laundry' : 'uang saku'} minus / ada tunggakan sebesar <strong>${formatRupiah(ledger.balance)}</strong>.</span>`;
     alertsEl.appendChild(div);
   }
 
@@ -653,7 +729,7 @@ function renderLedger() {
 function renderLedgerTable(precomputedLedger) {
   const participant = getSelectedParticipant();
   if (!participant) return;
-  const ledger = precomputedLedger || computeParticipantLedger(participant);
+  const ledger = precomputedLedger || computeParticipantLedger(participant, getActiveBookPos());
   const tbody = document.getElementById('ledgerBody');
   tbody.innerHTML = '';
 
@@ -663,14 +739,11 @@ function renderLedgerTable(precomputedLedger) {
     if (editingRowNo === row.no) tr.classList.add('row-selected');
 
     const showRunning = row.filled || idx <= ledger.lastFilledIndex;
-    const posTag = row.filled && normalizePos(row.pos) === 'LAUNDRY'
-      ? '<span class="pos-tag pos-tag-laundry">LAUNDRY</span>'
-      : '';
 
     tr.innerHTML = `
       <td class="cell-no">${row.no}</td>
       <td>${row.tanggal ? escapeHtml(row.tanggal) : ''}</td>
-      <td>${escapeHtml(row.keterangan || '')}${posTag}</td>
+      <td>${escapeHtml(row.keterangan || '')}</td>
       <td class="cell-num">${row.pemasukan ? formatRupiah(row.pemasukan) : ''}</td>
       <td class="cell-num">${row.pengeluaran ? formatRupiah(row.pengeluaran) : ''}</td>
       <td class="cell-balance ${showRunning && row.uang < 0 ? 'is-negative' : ''}">
@@ -933,10 +1006,50 @@ function exportToXlsx() {
       ];
 
       XLSX.utils.book_append_sheet(wb, ws, sheetName);
+
+      // Tambahkan sheet Buku Laundry (L1, L2, ...) jika ada transaksi laundry
+      const laundryLedger = computeParticipantLedger(p, 'LAUNDRY');
+      if (laundryLedger.lastFilledIndex >= 0) {
+        const lSheetName = sanitizeSheetName(`L${p.no}`);
+        if (lSheetName && !usedSheetNames.has(lSheetName)) {
+          usedSheetNames.add(lSheetName);
+          const lCount = Math.max(DEFAULT_ROW_COUNT, laundryLedger.rows.length);
+          const lAoa = [
+            [],
+            [],
+            ['', '', `NAMA : ${p.name} (LAUNDRY)`],
+            [],
+            ['', 'NO', 'TANGGAL', 'KETERANGAN', 'PEMASUKAN', 'PENGELUARAN', 'UANG']
+          ];
+          for (let idx = 0; idx < lCount; idx++) {
+            const lr = laundryLedger.rows[idx] || {
+              no: idx + 1, tanggal: '', keterangan: '', pemasukan: 0, pengeluaran: 0, uang: idx === 0 ? 0 : (laundryLedger.rows[idx - 1]?.uang || 0)
+            };
+            const excelRow = idx + 6;
+            const formula = idx === 0
+              ? `E${excelRow}-F${excelRow}`
+              : `G${excelRow - 1}+E${excelRow}-F${excelRow}`;
+            lAoa.push([
+              '',
+              idx + 1,
+              formatCleanDate(lr.tanggal),
+              lr.keterangan ? String(lr.keterangan).trim() : '',
+              { t: 'n', v: Number(lr.pemasukan) || 0, z: '#,##0' },
+              { t: 'n', v: Number(lr.pengeluaran) || 0, z: '#,##0' },
+              { t: 'n', f: formula, v: Number(lr.uang) || 0, z: '#,##0' }
+            ]);
+          }
+          const wsL = XLSX.utils.aoa_to_sheet(lAoa);
+          wsL['!cols'] = [
+            { wch: 3 }, { wch: 6 }, { wch: 14 }, { wch: 30 }, { wch: 15 }, { wch: 15 }, { wch: 15 }
+          ];
+          XLSX.utils.book_append_sheet(wb, wsL, lSheetName);
+        }
+      }
     });
 
   XLSX.writeFile(wb, `Uang_Saku_Sanlat_${new Date().toISOString().slice(0, 10)}.xlsx`);
-  showToast('File XLSX berhasil di-export (REKAP + sheet peserta aktif).');
+  showToast('File XLSX berhasil di-export (REKAP + SAKU & LAUNDRY + sheet peserta).');
 }
 
 function importFromXlsx(file) {
@@ -1023,7 +1136,8 @@ function importFromXlsx(file) {
           no: partNo,
           name: partName,
           archived: false,
-          rows: parsedRows
+          rows: parsedRows,
+          laundryRows: createEmptyRows(DEFAULT_ROW_COUNT, 'LAUNDRY')
         });
       });
 
@@ -1069,13 +1183,14 @@ function parseNumberCell(val) {
 function exportCurrentCsv() {
   const p = getSelectedParticipant();
   if (!p) return;
-  const ledger = computeParticipantLedger(p);
+  const pos = getActiveBookPos();
+  const ledger = computeParticipantLedger(p, pos);
   const lines = ['NO_PESERTA,NAMA,POS,NO,TANGGAL,KETERANGAN,PEMASUKAN,PENGELUARAN,UANG'];
   ledger.rows.forEach((r) => {
     lines.push([
       Number(p.no),
       `"${p.name.replace(/"/g, '""')}"`,
-      normalizePos(r.pos),
+      pos,
       r.no,
       `"${formatCleanDate(r.tanggal)}"`,
       `"${(r.keterangan || '').replace(/"/g, '""')}"`,
@@ -1084,8 +1199,9 @@ function exportCurrentCsv() {
       Number(r.uang) || 0
     ].join(','));
   });
-  downloadTextFile(lines.join('\n'), `Buku_Saku_No_${p.no}_${p.name}.csv`, 'text/csv;charset=utf-8;');
-  showToast('CSV peserta berhasil di-download.');
+  const prefix = pos === 'LAUNDRY' ? 'Buku_Laundry' : 'Buku_Saku';
+  downloadTextFile(lines.join('\n'), `${prefix}_No_${p.no}_${p.name}.csv`, 'text/csv;charset=utf-8;');
+  showToast(`CSV ${pos === 'LAUNDRY' ? 'Buku Laundry' : 'Buku Saku'} berhasil di-download.`);
 }
 
 function exportRekapCsv() {
@@ -1110,20 +1226,22 @@ function exportRekapCsv() {
 function exportAllCsv() {
   const lines = ['NO_PESERTA,NAMA,POS,NO,TANGGAL,KETERANGAN,PEMASUKAN,PENGELUARAN,UANG'];
   state.participants.forEach((p) => {
-    const ledger = computeParticipantLedger(p);
-    ledger.rows.forEach((r) => {
-      if (!r.filled) return;
-      lines.push([
-        Number(p.no),
-        `"${p.name.replace(/"/g, '""')}"`,
-        normalizePos(r.pos),
-        r.no,
-        `"${formatCleanDate(r.tanggal)}"`,
-        `"${(r.keterangan || '').replace(/"/g, '""')}"`,
-        Number(r.pemasukan) || 0,
-        Number(r.pengeluaran) || 0,
-        Number(r.uang) || 0
-      ].join(','));
+    ['SAKU', 'LAUNDRY'].forEach((pos) => {
+      const ledger = computeParticipantLedger(p, pos);
+      ledger.rows.forEach((r) => {
+        if (!r.filled) return;
+        lines.push([
+          Number(p.no),
+          `"${p.name.replace(/"/g, '""')}"`,
+          pos,
+          r.no,
+          `"${formatCleanDate(r.tanggal)}"`,
+          `"${(r.keterangan || '').replace(/"/g, '""')}"`,
+          Number(r.pemasukan) || 0,
+          Number(r.pengeluaran) || 0,
+          Number(r.uang) || 0
+        ].join(','));
+      });
     });
   });
   downloadTextFile(lines.join('\n'), `Sanlat_Semua_Transaksi_${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv;charset=utf-8;');
@@ -1150,19 +1268,22 @@ function importAllCsv(file) {
             no: pNo,
             name: String(r.NAMA || r.NAMA_PESERTA || `Peserta ${pNo}`),
             archived: String(r.STATUS || '').toLowerCase() === 'arsip',
-            rows: createEmptyRows(DEFAULT_ROW_COUNT)
+            rows: createEmptyRows(DEFAULT_ROW_COUNT, 'SAKU'),
+            laundryRows: createEmptyRows(DEFAULT_ROW_COUNT, 'LAUNDRY')
           });
         }
         const pObj = byNo.get(pNo);
+        const pos = normalizePos(r.POS);
+        const bookRows = getBookRows(pObj, pos);
         const rowNo = parseInt(r.NO, 10) || 1;
-        ensureRowCapacity(pObj, rowNo);
-        pObj.rows[rowNo - 1] = {
+        ensureRowCapacity(pObj, rowNo, pos);
+        bookRows[rowNo - 1] = {
           no: rowNo,
           tanggal: formatCleanDate(r.TANGGAL || ''),
           keterangan: String(r.KETERANGAN || ''),
           pemasukan: Number(r.PEMASUKAN) || 0,
           pengeluaran: Number(r.PENGELUARAN) || 0,
-          pos: normalizePos(r.POS)
+          pos
         };
       });
 
@@ -1299,9 +1420,15 @@ function initTheme() {
 }
 
 function initEvents() {
-  // Tab Utama: Buku Saku vs Rekap Saku & Laundry
+  // Tab Utama: Buku Saku vs Buku Laundry vs Rekap Saku & Laundry
   document.querySelectorAll('.view-tabs .view-tab').forEach((btn) => {
-    btn.addEventListener('click', () => setActiveView(btn.dataset.view));
+    btn.addEventListener('click', () => {
+      setActiveView(btn.dataset.view);
+      if (btn.dataset.view === 'ledger' || btn.dataset.view === 'laundry') {
+        resetFormEditMode();
+        renderAll();
+      }
+    });
   });
 
   // Tombol Rekap Saku & Laundry
@@ -1415,14 +1542,25 @@ function initEvents() {
   });
   document.getElementById('btnDeleteTx').addEventListener('click', clearEditingRow);
 
-  // Tambah baris baru pada buku saku
+  // Sinkronkan dropdown Buku/Pos di form dengan tab yang ditampilkan
+  document.getElementById('txPos').addEventListener('change', (e) => {
+    const targetPos = normalizePos(e.target.value);
+    const p = getSelectedParticipant();
+    if (!editingRowNo && p) {
+      document.getElementById('txRowNo').value = getNextEmptyRowNo(p, targetPos);
+    }
+  });
+
+  // Tambah baris baru pada buku yang sedang aktif (Saku atau Laundry)
   document.getElementById('btnAddRow').addEventListener('click', () => {
     const p = getSelectedParticipant();
     if (!p) return;
-    ensureRowCapacity(p, p.rows.length + 1);
+    const pos = getActiveBookPos();
+    const bookRows = getBookRows(p, pos);
+    ensureRowCapacity(p, bookRows.length + 1, pos);
     saveState();
     renderLedger();
-    showToast(`Baris #${p.rows.length} ditambahkan.`);
+    showToast(`Baris #${bookRows.length} ditambahkan ke ${pos === 'LAUNDRY' ? 'Buku Laundry' : 'Buku Saku'}.`);
   });
 
   // Export / Import XLSX, CSV, JSON, Sync
