@@ -105,10 +105,13 @@
       <div id="participantChips" class="participant-chips"></div>
     </section>
 
-    <!-- Navigasi Tab Utama: Buku Saku vs Rekap Saku & Laundry -->
+    <!-- Navigasi Tab Utama: Buku Saku, Buku Laundry, & Rekap Saku & Laundry -->
     <div class="view-tabs no-print" role="tablist" aria-label="Tampilan utama">
       <button type="button" class="view-tab active" data-view="ledger" role="tab" aria-selected="true">
         Buku Saku Peserta
+      </button>
+      <button type="button" class="view-tab" data-view="laundry" role="tab" aria-selected="false">
+        Buku Laundry
       </button>
       <button type="button" class="view-tab" data-view="rekap" role="tab" aria-selected="false">
         Rekap Saku &amp; Laundry
@@ -132,10 +135,10 @@
                 <select id="txParticipant" required></select>
               </div>
               <div class="field">
-                <label for="txPos">Kategori Pos</label>
+                <label for="txPos">Buku / Pos</label>
                 <select id="txPos">
-                  <option value="SAKU">Uang Saku (SAKU)</option>
-                  <option value="LAUNDRY">Laundry (LAUNDRY)</option>
+                  <option value="SAKU">Buku Uang Saku</option>
+                  <option value="LAUNDRY">Buku Laundry</option>
                 </select>
               </div>
             </div>
@@ -202,6 +205,7 @@
               <span class="nama-label">NAMA :</span>
               <span id="ledgerParticipantName" class="nama-value">-</span>
               <span id="ledgerParticipantNo" class="nama-no-badge">No. 1</span>
+              <span id="ledgerBookBadge" class="badge badge-info">Buku Uang Saku</span>
               <span id="ledgerStatusBadge" class="badge badge-active">Aktif</span>
             </div>
             <p class="ledger-sub" id="ledgerPeriodSummary">
