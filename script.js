@@ -18,7 +18,8 @@ function createEmptyRows(count = DEFAULT_ROW_COUNT) {
     tanggal: '',
     keterangan: '',
     pemasukan: 0,
-    pengeluaran: 0
+    pengeluaran: 0,
+    pos: 'SAKU'
   }));
 }
 
@@ -34,14 +35,16 @@ function createSeedData() {
         tanggal: '2026-06-22',
         keterangan: 'Uang Saku Awal & Jajan',
         pemasukan: 10000,
-        pengeluaran: 1000
+        pengeluaran: 1000,
+        pos: 'SAKU'
       };
       rows[1] = {
         no: 2,
         tanggal: '2026-06-22',
         keterangan: 'Jajan Sore',
         pemasukan: 0,
-        pengeluaran: 2000
+        pengeluaran: 2000,
+        pos: 'SAKU'
       };
     }
 
@@ -57,7 +60,8 @@ function createSeedData() {
   return {
     participants,
     selectedParticipantId: 'p-1',
-    activeFilter: 'all' // all | active | archived | minus
+    activeFilter: 'all', // all | active | archived | minus
+    activeView: 'ledger' // ledger | rekap
   };
 }
 
@@ -67,6 +71,11 @@ function createSeedData() {
 let state = loadState();
 let editingRowNo = null; // Menyimpan nomor baris yang sedang diedit
 let participantModalMode = 'add'; // 'add' | 'edit'
+
+/** Normalize kategori pos agar hanya 'SAKU' atau 'LAUNDRY' */
+function normalizePos(val) {
+  return String(val || '').toUpperCase() === 'LAUNDRY' ? 'LAUNDRY' : 'SAKU';
+}
 
 /** Migrasi aman data lama: abaikan properti sesi/periode jika masih ada di localStorage */
 function sanitizeState(parsed) {
@@ -81,7 +90,8 @@ function sanitizeState(parsed) {
           tanggal: r.tanggal ? String(r.tanggal) : '',
           keterangan: r.keterangan ? String(r.keterangan) : '',
           pemasukan: Number(r.pemasukan) || 0,
-          pengeluaran: Number(r.pengeluaran) || 0
+          pengeluaran: Number(r.pengeluaran) || 0,
+          pos: normalizePos(r.pos)
         }))
       : createEmptyRows(DEFAULT_ROW_COUNT)
   }));
@@ -89,7 +99,8 @@ function sanitizeState(parsed) {
   return {
     participants,
     selectedParticipantId: parsed.selectedParticipantId || participants[0].id,
-    activeFilter: parsed.activeFilter || 'all'
+    activeFilter: parsed.activeFilter || 'all',
+    activeView: parsed.activeView === 'rekap' ? 'rekap' : 'ledger'
   };
 }
 
@@ -172,6 +183,95 @@ function computeParticipantLedger(participant) {
     isMinus: running < 0,
     lastFilledIndex
   };
+}
+
+/** Ringkasan per pos (SAKU vs LAUNDRY) dari satu sumber data (participant.rows) tanpa dobel hitung */
+function computeParticipantPosSummary(participant) {
+  let sakuIn = 0;
+  let sakuOut = 0;
+  let laundryIn = 0;
+  let laundryOut = 0;
+
+  participant.rows.forEach((row) => {
+    const pos = normalizePos(row.pos);
+    const inc = Number(row.pemasukan) || 0;
+    const out = Number(row.pengeluaran) || 0;
+    if (pos === 'LAUNDRY') {
+      laundryIn += inc;
+      laundryOut += out;
+    } else {
+      sakuIn += inc;
+      sakuOut += out;
+    }
+  });
+
+  return {
+    sakuIn,
+    sakuOut,
+    sakuSisa: sakuIn - sakuOut,
+    laundryIn,
+    laundryOut,
+    laundrySisa: laundryIn - laundryOut
+  };
+}
+
+/**
+ * Sinkronisasi balik dari Rekap Saku & Laundry -> Buku Saku:
+ * Menyesuaikan pemasukan awal/penyesuaian pada pos terkait tanpa dobel hitung.
+ */
+function adjustPosOpeningBalance(participant, pos, targetTotalIn) {
+  const cleanPos = normalizePos(pos);
+  const target = Math.max(0, Number(targetTotalIn) || 0);
+  const summary = computeParticipantPosSummary(participant);
+  const current = cleanPos === 'LAUNDRY' ? summary.laundryIn : summary.sakuIn;
+  const diff = target - current;
+  if (diff === 0) return;
+
+  const initPattern = cleanPos === 'LAUNDRY'
+    ? /laundry awal|saldo awal|penyesuaian laundry/i
+    : /saku awal|saldo awal|penyesuaian saku/i;
+
+  let targetRow = participant.rows.find(
+    (r) => normalizePos(r.pos) === cleanPos && initPattern.test(r.keterangan || '')
+  );
+
+  if (!targetRow) {
+    targetRow = participant.rows.find(
+      (r) => normalizePos(r.pos) === cleanPos && Number(r.pemasukan) > 0 && Number(r.pengeluaran) === 0
+    );
+  }
+
+  if (targetRow) {
+    targetRow.pemasukan = Math.max(0, (Number(targetRow.pemasukan) || 0) + diff);
+  } else if (diff > 0) {
+    const emptyNo = getNextEmptyRowNo(participant);
+    ensureRowCapacity(participant, emptyNo);
+    participant.rows[emptyNo - 1] = {
+      no: emptyNo,
+      tanggal: new Date().toISOString().slice(0, 10),
+      keterangan: cleanPos === 'LAUNDRY' ? 'Uang Laundry Awal' : 'Uang Saku Awal',
+      pemasukan: diff,
+      pengeluaran: 0,
+      pos: cleanPos
+    };
+  } else {
+    // Jika pengurangan melebihi baris tunggal, kurangi dari baris pemasukan pos tersebut
+    let remaining = -diff;
+    for (let i = participant.rows.length - 1; i >= 0 && remaining > 0; i--) {
+      const r = participant.rows[i];
+      if (normalizePos(r.pos) !== cleanPos) continue;
+      const curIn = Number(r.pemasukan) || 0;
+      if (curIn > 0) {
+        const take = Math.min(curIn, remaining);
+        r.pemasukan = curIn - take;
+        remaining -= take;
+      }
+    }
+  }
+
+  saveState();
+  renderAll();
+  showToast(`${cleanPos === 'LAUNDRY' ? 'Uang Laundry' : 'Uang Saku'} #${participant.no} disesuaikan ke ${formatRupiah(target)}.`);
 }
 
 function getSelectedParticipant() {
@@ -265,7 +365,8 @@ function ensureRowCapacity(participant, targetRowNo) {
       tanggal: '',
       keterangan: '',
       pemasukan: 0,
-      pengeluaran: 0
+      pengeluaran: 0,
+      pos: 'SAKU'
     });
   }
 }
@@ -273,6 +374,7 @@ function ensureRowCapacity(participant, targetRowNo) {
 function saveTransactionFromForm(e) {
   e.preventDefault();
   const partId = document.getElementById('txParticipant').value;
+  const pos = normalizePos(document.getElementById('txPos').value);
   const rowNo = parseInt(document.getElementById('txRowNo').value, 10);
   const tanggal = document.getElementById('txDate').value;
   const keterangan = document.getElementById('txDesc').value.trim();
@@ -288,14 +390,15 @@ function saveTransactionFromForm(e) {
     tanggal,
     keterangan,
     pemasukan,
-    pengeluaran
+    pengeluaran,
+    pos
   };
 
   state.selectedParticipantId = participant.id;
   resetFormEditMode(participant);
   saveState();
   renderAll();
-  showToast(`Baris #${rowNo} (${participant.name}) tersimpan.`);
+  showToast(`Baris #${rowNo} (${participant.name} - ${pos}) tersimpan.`);
 }
 
 function selectRowForEdit(rowNo) {
@@ -306,6 +409,7 @@ function selectRowForEdit(rowNo) {
 
   editingRowNo = rowNo;
   document.getElementById('txParticipant').value = participant.id;
+  document.getElementById('txPos').value = normalizePos(row.pos);
   document.getElementById('txRowNo').value = row.no;
   document.getElementById('txDate').value = row.tanggal || new Date().toISOString().slice(0, 10);
   document.getElementById('txDesc').value = row.keterangan || '';
@@ -331,7 +435,8 @@ function clearEditingRow() {
       tanggal: '',
       keterangan: '',
       pemasukan: 0,
-      pengeluaran: 0
+      pengeluaran: 0,
+      pos: 'SAKU'
     };
   }
   const clearedNo = editingRowNo;
@@ -347,6 +452,7 @@ function resetFormEditMode(participant = getSelectedParticipant()) {
   document.getElementById('btnCancelEdit').classList.add('hidden');
   document.getElementById('btnDeleteTx').classList.add('hidden');
   document.getElementById('btnSaveTx').textContent = 'Simpan Transaksi';
+  document.getElementById('txPos').value = 'SAKU';
   document.getElementById('txDesc').value = '';
   document.getElementById('txIn').value = '';
   document.getElementById('txOut').value = '';
@@ -360,13 +466,28 @@ function resetFormEditMode(participant = getSelectedParticipant()) {
 }
 
 /* ==========================================================================
-   6. RENDERING (Dashboard, Navigation, Buku Saku)
+   6. RENDERING (Dashboard, Navigation, Buku Saku, Rekap Saku & Laundry)
    ========================================================================== */
+function setActiveView(view) {
+  state.activeView = view === 'rekap' ? 'rekap' : 'ledger';
+  saveState();
+  const isRekap = state.activeView === 'rekap';
+  document.getElementById('ledgerView').classList.toggle('hidden', isRekap);
+  document.getElementById('rekapView').classList.toggle('hidden', !isRekap);
+  document.querySelectorAll('.view-tabs .view-tab').forEach((btn) => {
+    const active = btn.dataset.view === state.activeView;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+}
+
 function renderAll() {
+  setActiveView(state.activeView);
   renderDashboard();
   renderNavigation();
   renderFormDropdowns();
   renderLedger();
+  renderRekapSakuLaundry();
 }
 
 function renderDashboard() {
@@ -542,11 +663,14 @@ function renderLedgerTable(precomputedLedger) {
     if (editingRowNo === row.no) tr.classList.add('row-selected');
 
     const showRunning = row.filled || idx <= ledger.lastFilledIndex;
+    const posTag = row.filled && normalizePos(row.pos) === 'LAUNDRY'
+      ? '<span class="pos-tag pos-tag-laundry">LAUNDRY</span>'
+      : '';
 
     tr.innerHTML = `
       <td class="cell-no">${row.no}</td>
       <td>${row.tanggal ? escapeHtml(row.tanggal) : ''}</td>
-      <td>${escapeHtml(row.keterangan || '')}</td>
+      <td>${escapeHtml(row.keterangan || '')}${posTag}</td>
       <td class="cell-num">${row.pemasukan ? formatRupiah(row.pemasukan) : ''}</td>
       <td class="cell-num">${row.pengeluaran ? formatRupiah(row.pengeluaran) : ''}</td>
       <td class="cell-balance ${showRunning && row.uang < 0 ? 'is-negative' : ''}">
@@ -557,6 +681,78 @@ function renderLedgerTable(precomputedLedger) {
     tr.addEventListener('click', () => selectRowForEdit(row.no));
     tbody.appendChild(tr);
   });
+}
+
+function renderRekapSakuLaundry() {
+  const tbody = document.getElementById('rekapBody');
+  const tfoot = document.getElementById('rekapFoot');
+  if (!tbody || !tfoot) return;
+
+  tbody.innerHTML = '';
+  let sumSakuIn = 0;
+  let sumSakuOut = 0;
+  let sumSakuSisa = 0;
+  let sumLaundryIn = 0;
+  let sumLaundryOut = 0;
+  let sumLaundrySisa = 0;
+
+  state.participants.forEach((p) => {
+    const s = computeParticipantPosSummary(p);
+    sumSakuIn += s.sakuIn;
+    sumSakuOut += s.sakuOut;
+    sumSakuSisa += s.sakuSisa;
+    sumLaundryIn += s.laundryIn;
+    sumLaundryOut += s.laundryOut;
+    sumLaundrySisa += s.laundrySisa;
+
+    const tr = document.createElement('tr');
+    if (p.archived) tr.classList.add('row-empty');
+
+    tr.innerHTML = `
+      <td class="cell-no">${p.no}</td>
+      <td>
+        <button type="button" class="rekap-name-btn" title="Buka buku saku">${escapeHtml(p.name)}</button>
+        ${p.archived ? '<span class="badge badge-archived" style="margin-left:6px;">Arsip</span>' : ''}
+      </td>
+      <td class="cell-num">
+        <input type="number" class="rekap-input" min="0" step="100" value="${s.sakuIn}" data-pos="SAKU" aria-label="Uang Saku ${escapeHtml(p.name)}" />
+      </td>
+      <td class="cell-num text-rose">${formatRupiah(s.sakuOut)}</td>
+      <td class="cell-balance ${s.sakuSisa < 0 ? 'is-negative' : ''}">${formatRupiah(s.sakuSisa)}</td>
+      <td class="cell-num">
+        <input type="number" class="rekap-input" min="0" step="100" value="${s.laundryIn}" data-pos="LAUNDRY" aria-label="Uang Laundry ${escapeHtml(p.name)}" />
+      </td>
+      <td class="cell-num text-rose">${formatRupiah(s.laundryOut)}</td>
+      <td class="cell-balance ${s.laundrySisa < 0 ? 'is-negative' : ''}">${formatRupiah(s.laundrySisa)}</td>
+    `;
+
+    tr.querySelector('.rekap-name-btn').addEventListener('click', () => {
+      state.selectedParticipantId = p.id;
+      setActiveView('ledger');
+      resetFormEditMode(p);
+      renderAll();
+    });
+
+    tr.querySelectorAll('.rekap-input').forEach((input) => {
+      input.addEventListener('change', () => {
+        adjustPosOpeningBalance(p, input.dataset.pos, input.value);
+      });
+    });
+
+    tbody.appendChild(tr);
+  });
+
+  tfoot.innerHTML = `
+    <tr>
+      <td colspan="2" style="text-align:center;">TOTAL</td>
+      <td class="cell-num text-emerald">${formatRupiah(sumSakuIn)}</td>
+      <td class="cell-num text-rose">${formatRupiah(sumSakuOut)}</td>
+      <td class="cell-balance ${sumSakuSisa < 0 ? 'is-negative' : ''}">${formatRupiah(sumSakuSisa)}</td>
+      <td class="cell-num text-emerald">${formatRupiah(sumLaundryIn)}</td>
+      <td class="cell-num text-rose">${formatRupiah(sumLaundryOut)}</td>
+      <td class="cell-balance ${sumLaundrySisa < 0 ? 'is-negative' : ''}">${formatRupiah(sumLaundrySisa)}</td>
+    </tr>
+  `;
 }
 
 function escapeHtml(str) {
@@ -593,8 +789,15 @@ function exportToXlsx() {
 
   const wb = XLSX.utils.book_new();
 
-  // 1. Sheet pertama: REKAP seluruh peserta
+  // 1. Sheet pertama: REKAP (ringkasan peserta aktif vs arsip)
+  const activeCount = state.participants.filter((p) => !p.archived).length;
+  const archivedCount = state.participants.length - activeCount;
+  const minusCount = state.participants.filter((p) => computeParticipantLedger(p).isMinus).length;
+
   const rekapAoa = [
+    ['REKAP PESERTA UANG SAKU SANLAT'],
+    ['Peserta Aktif', activeCount, 'Peserta Arsip', archivedCount, 'Saldo Minus', minusCount],
+    [],
     ['NO', 'NAMA', 'STATUS', 'TOTAL PEMASUKAN', 'TOTAL PENGELUARAN', 'SALDO AKHIR']
   ];
   state.participants.forEach((p) => {
@@ -613,15 +816,68 @@ function exportToXlsx() {
   wsRekap['!cols'] = [
     { wch: 6 },
     { wch: 28 },
-    { wch: 10 },
+    { wch: 12 },
     { wch: 18 },
     { wch: 18 },
     { wch: 16 }
   ];
   XLSX.utils.book_append_sheet(wb, wsRekap, 'REKAP');
 
-  // 2. Satu sheet per peserta aktif (meniru tata letak Uang Saku sanlat.xlsx)
-  const usedSheetNames = new Set(['REKAP']);
+  // 2. Sheet SAKU & LAUNDRY (layout persis SAKU & LAUNDRY.xlsx dengan rumus =D4-E4, =G4-H4, SUM)
+  const slAoa = [
+    ['', 'REKAP UANG SAKU & LAUNDRY SANLAT'],
+    [],
+    ['', 'No', 'Nama', 'Uang Saku', 'Keluar', 'Sisa', 'Uang Laundry', 'Keluar', 'Sisa']
+  ];
+
+  const startSlRow = 4;
+  state.participants.forEach((p, idx) => {
+    const rowNum = startSlRow + idx;
+    const s = computeParticipantPosSummary(p);
+    slAoa.push([
+      '',
+      Number(p.no),
+      p.name,
+      { t: 'n', v: s.sakuIn, z: '#,##0' },
+      { t: 'n', v: s.sakuOut, z: '#,##0' },
+      { t: 'n', f: `D${rowNum}-E${rowNum}`, v: s.sakuSisa, z: '#,##0' },
+      { t: 'n', v: s.laundryIn, z: '#,##0' },
+      { t: 'n', v: s.laundryOut, z: '#,##0' },
+      { t: 'n', f: `G${rowNum}-H${rowNum}`, v: s.laundrySisa, z: '#,##0' }
+    ]);
+  });
+
+  const lastSlRow = startSlRow + state.participants.length - 1;
+  if (state.participants.length > 0) {
+    slAoa.push([
+      '',
+      '',
+      'TOTAL',
+      { t: 'n', f: `SUM(D${startSlRow}:D${lastSlRow})`, v: 0, z: '#,##0' },
+      { t: 'n', f: `SUM(E${startSlRow}:E${lastSlRow})`, v: 0, z: '#,##0' },
+      { t: 'n', f: `SUM(F${startSlRow}:F${lastSlRow})`, v: 0, z: '#,##0' },
+      { t: 'n', f: `SUM(G${startSlRow}:G${lastSlRow})`, v: 0, z: '#,##0' },
+      { t: 'n', f: `SUM(H${startSlRow}:H${lastSlRow})`, v: 0, z: '#,##0' },
+      { t: 'n', f: `SUM(I${startSlRow}:I${lastSlRow})`, v: 0, z: '#,##0' }
+    ]);
+  }
+
+  const wsSL = XLSX.utils.aoa_to_sheet(slAoa);
+  wsSL['!cols'] = [
+    { wch: 3 },  // Kolom A (margin)
+    { wch: 6 },  // Kolom B (No)
+    { wch: 26 }, // Kolom C (Nama)
+    { wch: 15 }, // Kolom D (Uang Saku)
+    { wch: 14 }, // Kolom E (Keluar)
+    { wch: 15 }, // Kolom F (Sisa)
+    { wch: 15 }, // Kolom G (Uang Laundry)
+    { wch: 14 }, // Kolom H (Keluar)
+    { wch: 15 }  // Kolom I (Sisa)
+  ];
+  XLSX.utils.book_append_sheet(wb, wsSL, 'SAKU & LAUNDRY');
+
+  // 3. Satu sheet per peserta aktif (meniru tata letak Uang Saku sanlat.xlsx)
+  const usedSheetNames = new Set(['REKAP', 'SAKU & LAUNDRY']);
   state.participants
     .filter((p) => !p.archived)
     .forEach((p) => {
@@ -746,7 +1002,8 @@ function importFromXlsx(file) {
             tanggal,
             keterangan,
             pemasukan,
-            pengeluaran
+            pengeluaran,
+            pos: 'SAKU'
           });
         }
 
@@ -756,7 +1013,8 @@ function importFromXlsx(file) {
             tanggal: '',
             keterangan: '',
             pemasukan: 0,
-            pengeluaran: 0
+            pengeluaran: 0,
+            pos: 'SAKU'
           });
         }
 
@@ -812,11 +1070,12 @@ function exportCurrentCsv() {
   const p = getSelectedParticipant();
   if (!p) return;
   const ledger = computeParticipantLedger(p);
-  const lines = ['NO_PESERTA,NAMA,NO,TANGGAL,KETERANGAN,PEMASUKAN,PENGELUARAN,UANG'];
+  const lines = ['NO_PESERTA,NAMA,POS,NO,TANGGAL,KETERANGAN,PEMASUKAN,PENGELUARAN,UANG'];
   ledger.rows.forEach((r) => {
     lines.push([
       Number(p.no),
       `"${p.name.replace(/"/g, '""')}"`,
+      normalizePos(r.pos),
       r.no,
       `"${formatCleanDate(r.tanggal)}"`,
       `"${(r.keterangan || '').replace(/"/g, '""')}"`,
@@ -829,8 +1088,27 @@ function exportCurrentCsv() {
   showToast('CSV peserta berhasil di-download.');
 }
 
+function exportRekapCsv() {
+  const lines = ['NO,NAMA,UANG_SAKU,KELUAR_SAKU,SISA_SAKU,UANG_LAUNDRY,KELUAR_LAUNDRY,SISA_LAUNDRY'];
+  state.participants.forEach((p) => {
+    const s = computeParticipantPosSummary(p);
+    lines.push([
+      Number(p.no),
+      `"${p.name.replace(/"/g, '""')}"`,
+      s.sakuIn,
+      s.sakuOut,
+      s.sakuSisa,
+      s.laundryIn,
+      s.laundryOut,
+      s.laundrySisa
+    ].join(','));
+  });
+  downloadTextFile(lines.join('\n'), `Rekap_Saku_Laundry_${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv;charset=utf-8;');
+  showToast('CSV Rekap Saku & Laundry berhasil di-download.');
+}
+
 function exportAllCsv() {
-  const lines = ['NO_PESERTA,NAMA,NO,TANGGAL,KETERANGAN,PEMASUKAN,PENGELUARAN,UANG'];
+  const lines = ['NO_PESERTA,NAMA,POS,NO,TANGGAL,KETERANGAN,PEMASUKAN,PENGELUARAN,UANG'];
   state.participants.forEach((p) => {
     const ledger = computeParticipantLedger(p);
     ledger.rows.forEach((r) => {
@@ -838,6 +1116,7 @@ function exportAllCsv() {
       lines.push([
         Number(p.no),
         `"${p.name.replace(/"/g, '""')}"`,
+        normalizePos(r.pos),
         r.no,
         `"${formatCleanDate(r.tanggal)}"`,
         `"${(r.keterangan || '').replace(/"/g, '""')}"`,
@@ -882,7 +1161,8 @@ function importAllCsv(file) {
           tanggal: formatCleanDate(r.TANGGAL || ''),
           keterangan: String(r.KETERANGAN || ''),
           pemasukan: Number(r.PEMASUKAN) || 0,
-          pengeluaran: Number(r.PENGELUARAN) || 0
+          pengeluaran: Number(r.PENGELUARAN) || 0,
+          pos: normalizePos(r.POS)
         };
       });
 
@@ -1019,6 +1299,15 @@ function initTheme() {
 }
 
 function initEvents() {
+  // Tab Utama: Buku Saku vs Rekap Saku & Laundry
+  document.querySelectorAll('.view-tabs .view-tab').forEach((btn) => {
+    btn.addEventListener('click', () => setActiveView(btn.dataset.view));
+  });
+
+  // Tombol Rekap Saku & Laundry
+  document.getElementById('btnExportRekapCsv').addEventListener('click', exportRekapCsv);
+  document.getElementById('btnPrintRekap').addEventListener('click', () => window.print());
+
   // Toggle Mode Malam / Mode Terang
   document.getElementById('btnToggleTheme').addEventListener('click', () => {
     const current = document.documentElement.getAttribute('data-theme');
