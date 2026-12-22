@@ -893,6 +893,95 @@ select:focus {
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
 }
 
+/* View Tabs (Buku Saku vs Rekap Saku & Laundry) */
+.view-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.view-tab {
+  padding: 9px 18px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.view-tab:hover {
+  border-color: var(--primary);
+  color: var(--text);
+}
+
+.view-tab.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+/* Rekap Saku & Laundry Table */
+.rekap-view {
+  width: 100%;
+}
+
+.rekap-table th.col-rekap-name {
+  min-width: 170px;
+}
+
+.rekap-name-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--primary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.rekap-name-btn:hover {
+  text-decoration: underline;
+}
+
+.rekap-input {
+  width: 118px;
+  padding: 4px 7px;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.84rem;
+  border-radius: 6px;
+}
+
+.rekap-table tfoot td {
+  background: var(--table-head-bg);
+  font-weight: 800;
+  border-top: 2px solid var(--border-strong);
+  padding: 10px;
+  white-space: nowrap;
+}
+
+.pos-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.pos-tag-laundry {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
 /* Responsive */
 @media (max-width: 1080px) {
   .dashboard-grid {
