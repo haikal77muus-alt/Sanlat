@@ -105,8 +105,18 @@
       <div id="participantChips" class="participant-chips"></div>
     </section>
 
+    <!-- Navigasi Tab Utama: Buku Saku vs Rekap Saku & Laundry -->
+    <div class="view-tabs no-print" role="tablist" aria-label="Tampilan utama">
+      <button type="button" class="view-tab active" data-view="ledger" role="tab" aria-selected="true">
+        Buku Saku Peserta
+      </button>
+      <button type="button" class="view-tab" data-view="rekap" role="tab" aria-selected="false">
+        Rekap Saku &amp; Laundry
+      </button>
+    </div>
+
     <!-- Area Utama: Form Input Cepat + Buku Saku Peserta -->
-    <main class="workspace-grid">
+    <main id="ledgerView" class="workspace-grid">
       <!-- Panel Kiri: Input Transaksi Cepat -->
       <aside class="sidebar-panel no-print">
         <section class="card form-card">
@@ -116,9 +126,18 @@
           </div>
 
           <form id="txForm" class="tx-form">
-            <div class="field">
-              <label for="txParticipant">Peserta</label>
-              <select id="txParticipant" required></select>
+            <div class="form-row-2">
+              <div class="field">
+                <label for="txParticipant">Peserta</label>
+                <select id="txParticipant" required></select>
+              </div>
+              <div class="field">
+                <label for="txPos">Kategori Pos</label>
+                <select id="txPos">
+                  <option value="SAKU">Uang Saku (SAKU)</option>
+                  <option value="LAUNDRY">Laundry (LAUNDRY)</option>
+                </select>
+              </div>
             </div>
 
             <div class="form-row-2">
@@ -247,6 +266,48 @@
         </div>
       </section>
     </main>
+
+    <!-- Panel Rekap Saku & Laundry (Sinkron 2 Arah dengan Buku Saku) -->
+    <section id="rekapView" class="card rekap-view hidden" aria-label="Rekap Saku dan Laundry">
+      <div class="ledger-header">
+        <div class="ledger-identity">
+          <div class="nama-line">
+            <span class="nama-label">REKAP SAKU &amp; LAUNDRY</span>
+            <span class="badge badge-info">Sinkron 2 Arah</span>
+          </div>
+          <p class="ledger-sub">
+            Edit kolom <strong>Uang Saku</strong> atau <strong>Uang Laundry</strong> untuk menyesuaikan saldo awal peserta secara otomatis.
+          </p>
+        </div>
+        <div class="ledger-actions no-print">
+          <button type="button" id="btnExportRekapCsv" class="btn btn-outline btn-sm">
+            Export CSV Rekap
+          </button>
+          <button type="button" id="btnPrintRekap" class="btn btn-secondary btn-sm">
+            Print / PDF
+          </button>
+        </div>
+      </div>
+
+      <div class="table-responsive">
+        <table class="ledger-table rekap-table" id="rekapTable">
+          <thead>
+            <tr>
+              <th class="col-no">No</th>
+              <th class="col-rekap-name">Nama</th>
+              <th class="col-num">Uang Saku</th>
+              <th class="col-num">Keluar</th>
+              <th class="col-num">Sisa</th>
+              <th class="col-num">Uang Laundry</th>
+              <th class="col-num">Keluar</th>
+              <th class="col-num">Sisa</th>
+            </tr>
+          </thead>
+          <tbody id="rekapBody"></tbody>
+          <tfoot id="rekapFoot"></tfoot>
+        </table>
+      </div>
+    </section>
   </div>
 
   <!-- Modal Tambah / Edit Peserta -->
