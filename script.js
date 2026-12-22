@@ -10,7 +10,6 @@ const STORAGE_KEY = 'sanlat_uang_saku_v1';
 const GSHEET_URL_KEY = 'sanlat_gsheet_webhook_url';
 const THEME_KEY = 'sanlat_theme_v1';
 const DEFAULT_ROW_COUNT = 20;
-const DEFAULT_PERIODS = ['Hari 1', 'Hari 2', 'Sesi Pagi', 'Sesi Sore'];
 
 /** Membuat slot baris kosong default 1..count */
 function createEmptyRows(count = DEFAULT_ROW_COUNT) {
@@ -19,8 +18,7 @@ function createEmptyRows(count = DEFAULT_ROW_COUNT) {
     tanggal: '',
     keterangan: '',
     pemasukan: 0,
-    pengeluaran: 0,
-    periode: DEFAULT_PERIODS[0]
+    pengeluaran: 0
   }));
 }
 
@@ -36,16 +34,14 @@ function createSeedData() {
         tanggal: '2026-06-22',
         keterangan: 'Uang Saku Awal & Jajan',
         pemasukan: 10000,
-        pengeluaran: 1000,
-        periode: 'Hari 1'
+        pengeluaran: 1000
       };
       rows[1] = {
         no: 2,
         tanggal: '2026-06-22',
         keterangan: 'Jajan Sore',
         pemasukan: 0,
-        pengeluaran: 2000,
-        periode: 'Hari 1'
+        pengeluaran: 2000
       };
     }
 
@@ -59,11 +55,9 @@ function createSeedData() {
   });
 
   return {
-    periods: [...DEFAULT_PERIODS],
     participants,
     selectedParticipantId: 'p-1',
-    activeFilter: 'all', // all | active | archived | minus
-    activePeriodView: 'ALL' // ALL | nama periode
+    activeFilter: 'all' // all | active | archived | minus
   };
 }
 
@@ -74,6 +68,31 @@ let state = loadState();
 let editingRowNo = null; // Menyimpan nomor baris yang sedang diedit
 let participantModalMode = 'add'; // 'add' | 'edit'
 
+/** Migrasi aman data lama: abaikan properti sesi/periode jika masih ada di localStorage */
+function sanitizeState(parsed) {
+  const participants = parsed.participants.map((p, idx) => ({
+    id: p.id || `p-${p.no || idx + 1}`,
+    no: Number(p.no) || idx + 1,
+    name: String(p.name || `Peserta ${idx + 1}`),
+    archived: Boolean(p.archived),
+    rows: Array.isArray(p.rows)
+      ? p.rows.map((r, rIdx) => ({
+          no: Number(r.no) || rIdx + 1,
+          tanggal: r.tanggal ? String(r.tanggal) : '',
+          keterangan: r.keterangan ? String(r.keterangan) : '',
+          pemasukan: Number(r.pemasukan) || 0,
+          pengeluaran: Number(r.pengeluaran) || 0
+        }))
+      : createEmptyRows(DEFAULT_ROW_COUNT)
+  }));
+
+  return {
+    participants,
+    selectedParticipantId: parsed.selectedParticipantId || participants[0].id,
+    activeFilter: parsed.activeFilter || 'all'
+  };
+}
+
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -82,10 +101,7 @@ function loadState() {
     if (!Array.isArray(parsed.participants) || parsed.participants.length === 0) {
       return createSeedData();
     }
-    if (!Array.isArray(parsed.periods) || parsed.periods.length === 0) {
-      parsed.periods = [...DEFAULT_PERIODS];
-    }
-    return parsed;
+    return sanitizeState(parsed);
   } catch (err) {
     console.warn('Gagal membaca localStorage, memakai seed awal:', err);
     return createSeedData();
@@ -156,31 +172,6 @@ function computeParticipantLedger(participant) {
     isMinus: running < 0,
     lastFilledIndex
   };
-}
-
-/** Rekap otomatis per periode/sesi untuk satu peserta atau seluruh peserta */
-function computePeriodRecap(participantsList) {
-  const map = {};
-  state.periods.forEach((p) => {
-    map[p] = { pemasukan: 0, pengeluaran: 0, net: 0 };
-  });
-
-  participantsList.forEach((participant) => {
-    participant.rows.forEach((row) => {
-      if (!isRowFilled(row)) return;
-      const pName = row.periode || state.periods[0] || 'Umum';
-      if (!map[pName]) {
-        map[pName] = { pemasukan: 0, pengeluaran: 0, net: 0 };
-      }
-      const inc = Number(row.pemasukan) || 0;
-      const out = Number(row.pengeluaran) || 0;
-      map[pName].pemasukan += inc;
-      map[pName].pengeluaran += out;
-      map[pName].net += inc - out;
-    });
-  });
-
-  return map;
 }
 
 function getSelectedParticipant() {
@@ -264,34 +255,6 @@ function toggleArchiveSelected() {
   showToast(p.archived ? `${p.name} dipindahkan ke Arsip.` : `${p.name} dipulihkan ke Aktif.`);
 }
 
-function addPeriod(name) {
-  const clean = name.trim();
-  if (!clean) return;
-  if (state.periods.includes(clean)) {
-    showToast('Nama sesi sudah ada.');
-    return;
-  }
-  state.periods.push(clean);
-  saveState();
-  renderAll();
-  renderPeriodManageList();
-  showToast(`Sesi "${clean}" ditambahkan.`);
-}
-
-function deletePeriod(name) {
-  if (state.periods.length <= 1) {
-    alert('Minimal harus ada 1 periode/sesi aktif.');
-    return;
-  }
-  state.periods = state.periods.filter((p) => p !== name);
-  if (state.activePeriodView === name) {
-    state.activePeriodView = 'ALL';
-  }
-  saveState();
-  renderAll();
-  renderPeriodManageList();
-}
-
 /* ==========================================================================
    5. TRANSACTION CRUD & RUNNING BALANCE
    ========================================================================== */
@@ -302,8 +265,7 @@ function ensureRowCapacity(participant, targetRowNo) {
       tanggal: '',
       keterangan: '',
       pemasukan: 0,
-      pengeluaran: 0,
-      periode: state.periods[0] || 'Hari 1'
+      pengeluaran: 0
     });
   }
 }
@@ -311,7 +273,6 @@ function ensureRowCapacity(participant, targetRowNo) {
 function saveTransactionFromForm(e) {
   e.preventDefault();
   const partId = document.getElementById('txParticipant').value;
-  const periode = document.getElementById('txPeriod').value;
   const rowNo = parseInt(document.getElementById('txRowNo').value, 10);
   const tanggal = document.getElementById('txDate').value;
   const keterangan = document.getElementById('txDesc').value.trim();
@@ -327,8 +288,7 @@ function saveTransactionFromForm(e) {
     tanggal,
     keterangan,
     pemasukan,
-    pengeluaran,
-    periode
+    pengeluaran
   };
 
   state.selectedParticipantId = participant.id;
@@ -346,7 +306,6 @@ function selectRowForEdit(rowNo) {
 
   editingRowNo = rowNo;
   document.getElementById('txParticipant').value = participant.id;
-  document.getElementById('txPeriod').value = row.periode || state.periods[0];
   document.getElementById('txRowNo').value = row.no;
   document.getElementById('txDate').value = row.tanggal || new Date().toISOString().slice(0, 10);
   document.getElementById('txDesc').value = row.keterangan || '';
@@ -372,8 +331,7 @@ function clearEditingRow() {
       tanggal: '',
       keterangan: '',
       pemasukan: 0,
-      pengeluaran: 0,
-      periode: state.periods[0] || 'Hari 1'
+      pengeluaran: 0
     };
   }
   const clearedNo = editingRowNo;
@@ -402,14 +360,13 @@ function resetFormEditMode(participant = getSelectedParticipant()) {
 }
 
 /* ==========================================================================
-   6. RENDERING (Dashboard, Navigation, Buku Saku, Period Recap)
+   6. RENDERING (Dashboard, Navigation, Buku Saku)
    ========================================================================== */
 function renderAll() {
   renderDashboard();
   renderNavigation();
   renderFormDropdowns();
   renderLedger();
-  renderPeriodRecap();
 }
 
 function renderDashboard() {
@@ -506,9 +463,7 @@ function renderNavigation() {
 
 function renderFormDropdowns() {
   const partSelect = document.getElementById('txParticipant');
-  const periodSelect = document.getElementById('txPeriod');
   const currentPartVal = state.selectedParticipantId;
-  const currentPeriodVal = periodSelect.value;
 
   partSelect.innerHTML = '';
   state.participants.forEach((p) => {
@@ -518,17 +473,6 @@ function renderFormDropdowns() {
     partSelect.appendChild(opt);
   });
   partSelect.value = currentPartVal;
-
-  periodSelect.innerHTML = '';
-  state.periods.forEach((per) => {
-    const opt = document.createElement('option');
-    opt.value = per;
-    opt.textContent = per;
-    periodSelect.appendChild(opt);
-  });
-  if (state.periods.includes(currentPeriodVal)) {
-    periodSelect.value = currentPeriodVal;
-  }
 
   if (!editingRowNo) {
     const p = getSelectedParticipant();
@@ -552,9 +496,8 @@ function renderLedger() {
   const btnArchive = document.getElementById('btnToggleArchive');
   btnArchive.textContent = participant.archived ? 'Pulihkan' : 'Arsipkan';
 
-  const periodLabel = state.activePeriodView === 'ALL' ? 'Semua sesi' : `Sesi: ${state.activePeriodView}`;
   document.getElementById('ledgerPeriodSummary').textContent =
-    `${periodLabel} • ${participant.rows.length} slot baris`;
+    `Buku saku transaksi • ${participant.rows.length} slot baris`;
 
   // Alert Banners (Arsip & Saldo Minus)
   const alertsEl = document.getElementById('ledgerAlerts');
@@ -576,21 +519,6 @@ function renderLedger() {
     alertsEl.appendChild(div);
   }
 
-  // Period View Tabs
-  const tabsEl = document.getElementById('ledgerPeriodTabs');
-  tabsEl.innerHTML = '';
-  ['ALL', ...state.periods].forEach((per) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'period-tab' + (state.activePeriodView === per ? ' active' : '');
-    btn.textContent = per === 'ALL' ? 'Semua Sesi' : per;
-    btn.addEventListener('click', () => {
-      state.activePeriodView = per;
-      renderLedger();
-    });
-    tabsEl.appendChild(btn);
-  });
-
   renderLedgerTable(ledger);
 
   // Totals Footer
@@ -608,31 +536,17 @@ function renderLedgerTable(precomputedLedger) {
   const tbody = document.getElementById('ledgerBody');
   tbody.innerHTML = '';
 
-  const rowsToShow = state.activePeriodView === 'ALL'
-    ? ledger.rows
-    : ledger.rows.filter((r) => r.filled && r.periode === state.activePeriodView);
-
-  if (rowsToShow.length === 0) {
-    const tr = document.createElement('tr');
-    tr.innerHTML = `<td colspan="6" style="text-align:center; padding:18px; color:var(--text-muted);">Belum ada transaksi pada sesi "${escapeHtml(state.activePeriodView)}".</td>`;
-    tbody.appendChild(tr);
-    return;
-  }
-
-  rowsToShow.forEach((row, idx) => {
+  ledger.rows.forEach((row, idx) => {
     const tr = document.createElement('tr');
     if (!row.filled) tr.classList.add('row-empty');
     if (editingRowNo === row.no) tr.classList.add('row-selected');
 
     const showRunning = row.filled || idx <= ledger.lastFilledIndex;
-    const periodBadge = row.filled && row.periode
-      ? `<span class="period-tag">${escapeHtml(row.periode)}</span>`
-      : '';
 
     tr.innerHTML = `
       <td class="cell-no">${row.no}</td>
       <td>${row.tanggal ? escapeHtml(row.tanggal) : ''}</td>
-      <td>${escapeHtml(row.keterangan || '')}${periodBadge}</td>
+      <td>${escapeHtml(row.keterangan || '')}</td>
       <td class="cell-num">${row.pemasukan ? formatRupiah(row.pemasukan) : ''}</td>
       <td class="cell-num">${row.pengeluaran ? formatRupiah(row.pengeluaran) : ''}</td>
       <td class="cell-balance ${showRunning && row.uang < 0 ? 'is-negative' : ''}">
@@ -642,74 +556,6 @@ function renderLedgerTable(precomputedLedger) {
 
     tr.addEventListener('click', () => selectRowForEdit(row.no));
     tbody.appendChild(tr);
-  });
-}
-
-function renderPeriodRecap() {
-  const participant = getSelectedParticipant();
-  const listEl = document.getElementById('periodRecapList');
-  listEl.innerHTML = '';
-  if (!participant) return;
-
-  document.getElementById('recapScopeLabel').textContent = `No. ${participant.no}`;
-  const partMap = computePeriodRecap([participant]);
-  const globalMap = computePeriodRecap(state.participants);
-
-  let combinedIn = 0;
-  let combinedOut = 0;
-
-  Object.keys(partMap).forEach((pName) => {
-    const d = partMap[pName];
-    const g = globalMap[pName] || { pemasukan: 0, pengeluaran: 0, net: 0 };
-    combinedIn += d.pemasukan;
-    combinedOut += d.pengeluaran;
-
-    const item = document.createElement('div');
-    item.className = 'recap-item';
-    item.innerHTML = `
-      <div class="recap-top">
-        <span>${escapeHtml(pName)}</span>
-        <span class="${d.net < 0 ? 'text-rose' : 'text-emerald'}">${formatRupiah(d.net)}</span>
-      </div>
-      <div class="recap-nums">
-        <span>Masuk: ${formatRupiah(d.pemasukan)}</span>
-        <span>Keluar: ${formatRupiah(d.pengeluaran)}</span>
-      </div>
-      <div class="recap-nums">
-        <span>Gabungan semua peserta:</span>
-        <strong>${formatRupiah(g.net)}</strong>
-      </div>
-    `;
-    listEl.appendChild(item);
-  });
-
-  const combinedEl = document.createElement('div');
-  combinedEl.className = 'recap-item is-combined';
-  combinedEl.innerHTML = `
-    <div class="recap-top">
-      <span>Gabungan Seluruh Sesi (No. ${participant.no})</span>
-      <strong>${formatRupiah(combinedIn - combinedOut)}</strong>
-    </div>
-    <div class="recap-nums">
-      <span>Masuk: ${formatRupiah(combinedIn)}</span>
-      <span>Keluar: ${formatRupiah(combinedOut)}</span>
-    </div>
-  `;
-  listEl.appendChild(combinedEl);
-}
-
-function renderPeriodManageList() {
-  const ul = document.getElementById('periodManageList');
-  ul.innerHTML = '';
-  state.periods.forEach((per) => {
-    const li = document.createElement('li');
-    li.className = 'period-manage-item';
-    li.innerHTML = `
-      <span>${escapeHtml(per)}</span>
-      <button type="button" class="btn btn-outline btn-sm">Hapus</button>
-    `;
-    li.querySelector('button').addEventListener('click', () => deletePeriod(per));
-    ul.appendChild(li);
   });
 }
 
@@ -724,6 +570,21 @@ function escapeHtml(str) {
 /* ==========================================================================
    7. XLSX / CSV / JSON IMPORT & EXPORT (SheetJS)
    ========================================================================== */
+function sanitizeSheetName(raw) {
+  return String(raw).replace(/[:\\/?*\[\]]/g, '').trim().slice(0, 31);
+}
+
+function formatCleanDate(val) {
+  if (!val) return '';
+  const str = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  const parsed = new Date(str);
+  if (!Number.isNaN(parsed.getTime())) {
+    return parsed.toISOString().slice(0, 10);
+  }
+  return str.slice(0, 10);
+}
+
 function exportToXlsx() {
   if (typeof XLSX === 'undefined') {
     alert('Library SheetJS gagal dimuat. Periksa koneksi internet Anda.');
@@ -731,45 +592,95 @@ function exportToXlsx() {
   }
 
   const wb = XLSX.utils.book_new();
+
+  // 1. Sheet pertama: REKAP seluruh peserta
+  const rekapAoa = [
+    ['NO', 'NAMA', 'STATUS', 'TOTAL PEMASUKAN', 'TOTAL PENGELUARAN', 'SALDO AKHIR']
+  ];
   state.participants.forEach((p) => {
     const ledger = computeParticipantLedger(p);
-    const aoa = [
-      ['NAMA :', `${p.name} (No. ${p.no})`],
-      [],
-      ['NO', 'TANGGAL', 'KETERANGAN', 'PEMASUKAN', 'PENGELUARAN', 'UANG']
-    ];
-
-    ledger.rows.forEach((r, idx) => {
-      const excelRowNum = idx + 4; // Header tabel di baris 3, data mulai baris 4
-      const formula = idx === 0
-        ? `D${excelRowNum}-E${excelRowNum}`
-        : `F${excelRowNum - 1}+D${excelRowNum}-E${excelRowNum}`;
-
-      aoa.push([
-        r.no,
-        r.tanggal || '',
-        r.keterangan || '',
-        r.pemasukan || 0,
-        r.pengeluaran || 0,
-        { t: 'n', f: formula, v: r.uang }
-      ]);
-    });
-
-    const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols'] = [
-      { wch: 6 },
-      { wch: 14 },
-      { wch: 32 },
-      { wch: 14 },
-      { wch: 14 },
-      { wch: 15 }
-    ];
-    // Nama sheet persis nomor peserta: "1", "2", ..., "20"
-    XLSX.utils.book_append_sheet(wb, ws, String(p.no));
+    rekapAoa.push([
+      Number(p.no),
+      p.name,
+      p.archived ? 'Arsip' : 'Aktif',
+      { t: 'n', v: ledger.totalIn, z: '#,##0' },
+      { t: 'n', v: ledger.totalOut, z: '#,##0' },
+      { t: 'n', v: ledger.balance, z: '#,##0' }
+    ]);
   });
 
+  const wsRekap = XLSX.utils.aoa_to_sheet(rekapAoa);
+  wsRekap['!cols'] = [
+    { wch: 6 },
+    { wch: 28 },
+    { wch: 10 },
+    { wch: 18 },
+    { wch: 18 },
+    { wch: 16 }
+  ];
+  XLSX.utils.book_append_sheet(wb, wsRekap, 'REKAP');
+
+  // 2. Satu sheet per peserta aktif (meniru tata letak Uang Saku sanlat.xlsx)
+  const usedSheetNames = new Set(['REKAP']);
+  state.participants
+    .filter((p) => !p.archived)
+    .forEach((p) => {
+      let sheetName = sanitizeSheetName(p.no);
+      if (!sheetName || usedSheetNames.has(sheetName)) return;
+      usedSheetNames.add(sheetName);
+
+      const ledger = computeParticipantLedger(p);
+      const rowCount = Math.max(DEFAULT_ROW_COUNT, ledger.rows.length);
+
+      const aoa = [
+        [], // Baris 1
+        [], // Baris 2
+        ['', '', `NAMA : ${p.name}`], // Baris 3, Kolom C
+        [], // Baris 4
+        ['', 'NO', 'TANGGAL', 'KETERANGAN', 'PEMASUKAN', 'PENGELUARAN', 'UANG'] // Baris 5, Kolom B-G
+      ];
+
+      for (let idx = 0; idx < rowCount; idx++) {
+        const r = ledger.rows[idx] || {
+          no: idx + 1,
+          tanggal: '',
+          keterangan: '',
+          pemasukan: 0,
+          pengeluaran: 0,
+          uang: idx === 0 ? 0 : (ledger.rows[idx - 1]?.uang || 0)
+        };
+        const excelRow = idx + 6; // Data mulai Baris 6
+        const formula = idx === 0
+          ? `E${excelRow}-F${excelRow}`
+          : `G${excelRow - 1}+E${excelRow}-F${excelRow}`;
+
+        aoa.push([
+          '',
+          idx + 1,
+          formatCleanDate(r.tanggal),
+          r.keterangan ? String(r.keterangan).trim() : '',
+          { t: 'n', v: Number(r.pemasukan) || 0, z: '#,##0' },
+          { t: 'n', v: Number(r.pengeluaran) || 0, z: '#,##0' },
+          { t: 'n', f: formula, v: Number(r.uang) || 0, z: '#,##0' }
+        ]);
+      }
+
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      ws['!cols'] = [
+        { wch: 3 },  // Kolom A (margin)
+        { wch: 6 },  // Kolom B (NO)
+        { wch: 14 }, // Kolom C (TANGGAL)
+        { wch: 30 }, // Kolom D (KETERANGAN)
+        { wch: 15 }, // Kolom E (PEMASUKAN)
+        { wch: 15 }, // Kolom F (PENGELUARAN)
+        { wch: 15 }  // Kolom G (UANG)
+      ];
+
+      XLSX.utils.book_append_sheet(wb, ws, sheetName);
+    });
+
   XLSX.writeFile(wb, `Uang_Saku_Sanlat_${new Date().toISOString().slice(0, 10)}.xlsx`);
-  showToast('File XLSX berhasil di-export sesuai format.');
+  showToast('File XLSX berhasil di-export (REKAP + sheet peserta aktif).');
 }
 
 function importFromXlsx(file) {
@@ -783,7 +694,7 @@ function importFromXlsx(file) {
 
       wb.SheetNames.forEach((sheetName) => {
         const cleanSheet = sheetName.trim();
-        // Abaikan sheet duplikat seperti "Copy of 10" atau sheet non-angka
+        // Abaikan sheet REKAP, duplikat "Copy of ...", atau sheet non-angka
         if (/^copy\s+of/i.test(cleanSheet) || !/^\d+$/.test(cleanSheet)) {
           return;
         }
@@ -794,43 +705,48 @@ function importFromXlsx(file) {
         const ws = wb.Sheets[sheetName];
         const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
 
-        // Cari nama peserta setelah label "NAMA :"
         let partName = `Peserta ${partNo}`;
         let headerIdx = -1;
+        let colOffset = 0;
 
         for (let i = 0; i < Math.min(rows.length, 15); i++) {
           const row = rows[i];
-          const firstCell = String(row[0] || '').trim().toUpperCase();
-          if (firstCell.startsWith('NAMA')) {
-            const candidate = String(row[1] || row[0].replace(/NAMA\s*:?/i, '')).trim();
-            if (candidate) partName = candidate;
+          for (let c = 0; c < Math.min(row.length, 5); c++) {
+            const cell = String(row[c] || '').trim();
+            if (/^NAMA\s*:/i.test(cell)) {
+              const inlineName = cell.replace(/^NAMA\s*:\s*/i, '').trim();
+              const nextCell = String(row[c + 1] || '').trim();
+              if (inlineName) partName = inlineName;
+              else if (nextCell) partName = nextCell;
+            }
+            if (cell.toUpperCase() === 'NO' && String(row[c + 1] || '').trim().toUpperCase() === 'TANGGAL') {
+              headerIdx = i;
+              colOffset = c;
+              break;
+            }
           }
-          if (firstCell === 'NO' && String(row[1] || '').trim().toUpperCase() === 'TANGGAL') {
-            headerIdx = i;
-            break;
-          }
+          if (headerIdx >= 0) break;
         }
 
         const parsedRows = [];
-        const startIdx = headerIdx >= 0 ? headerIdx + 1 : 3;
+        const startIdx = headerIdx >= 0 ? headerIdx + 1 : 5;
         for (let i = startIdx; i < rows.length; i++) {
           const r = rows[i];
           if (!r || r.length === 0) continue;
-          const rowNo = parseInt(r[0], 10);
+          const rowNo = parseInt(r[colOffset], 10);
           if (!rowNo && parsedRows.length >= DEFAULT_ROW_COUNT) continue;
 
-          const tanggal = formatExcelDate(r[1]);
-          const keterangan = String(r[2] || '').trim();
-          const pemasukan = parseNumberCell(r[3]);
-          const pengeluaran = parseNumberCell(r[4]);
+          const tanggal = formatExcelDate(r[colOffset + 1]);
+          const keterangan = String(r[colOffset + 2] || '').trim();
+          const pemasukan = parseNumberCell(r[colOffset + 3]);
+          const pengeluaran = parseNumberCell(r[colOffset + 4]);
 
           parsedRows.push({
             no: parsedRows.length + 1,
             tanggal,
             keterangan,
             pemasukan,
-            pengeluaran,
-            periode: state.periods[0] || 'Hari 1'
+            pengeluaran
           });
         }
 
@@ -840,8 +756,7 @@ function importFromXlsx(file) {
             tanggal: '',
             keterangan: '',
             pemasukan: 0,
-            pengeluaran: 0,
-            periode: state.periods[0] || 'Hari 1'
+            pengeluaran: 0
           });
         }
 
@@ -897,18 +812,17 @@ function exportCurrentCsv() {
   const p = getSelectedParticipant();
   if (!p) return;
   const ledger = computeParticipantLedger(p);
-  const lines = [
-    `"NAMA :","${p.name.replace(/"/g, '""')}"`,
-    'NO,TANGGAL,KETERANGAN,PEMASUKAN,PENGELUARAN,UANG'
-  ];
+  const lines = ['NO_PESERTA,NAMA,NO,TANGGAL,KETERANGAN,PEMASUKAN,PENGELUARAN,UANG'];
   ledger.rows.forEach((r) => {
     lines.push([
+      Number(p.no),
+      `"${p.name.replace(/"/g, '""')}"`,
       r.no,
-      `"${r.tanggal || ''}"`,
+      `"${formatCleanDate(r.tanggal)}"`,
       `"${(r.keterangan || '').replace(/"/g, '""')}"`,
-      r.pemasukan,
-      r.pengeluaran,
-      r.uang
+      Number(r.pemasukan) || 0,
+      Number(r.pengeluaran) || 0,
+      Number(r.uang) || 0
     ].join(','));
   });
   downloadTextFile(lines.join('\n'), `Buku_Saku_No_${p.no}_${p.name}.csv`, 'text/csv;charset=utf-8;');
@@ -916,22 +830,20 @@ function exportCurrentCsv() {
 }
 
 function exportAllCsv() {
-  const lines = ['NO_PESERTA,NAMA_PESERTA,STATUS,PERIODE,NO,TANGGAL,KETERANGAN,PEMASUKAN,PENGELUARAN,UANG'];
+  const lines = ['NO_PESERTA,NAMA,NO,TANGGAL,KETERANGAN,PEMASUKAN,PENGELUARAN,UANG'];
   state.participants.forEach((p) => {
     const ledger = computeParticipantLedger(p);
     ledger.rows.forEach((r) => {
       if (!r.filled) return;
       lines.push([
-        p.no,
+        Number(p.no),
         `"${p.name.replace(/"/g, '""')}"`,
-        p.archived ? 'Arsip' : 'Aktif',
-        `"${(r.periode || '').replace(/"/g, '""')}"`,
         r.no,
-        `"${r.tanggal || ''}"`,
+        `"${formatCleanDate(r.tanggal)}"`,
         `"${(r.keterangan || '').replace(/"/g, '""')}"`,
-        r.pemasukan,
-        r.pengeluaran,
-        r.uang
+        Number(r.pemasukan) || 0,
+        Number(r.pengeluaran) || 0,
+        Number(r.uang) || 0
       ].join(','));
     });
   });
@@ -957,7 +869,7 @@ function importAllCsv(file) {
           byNo.set(pNo, {
             id: `p-${pNo}`,
             no: pNo,
-            name: String(r.NAMA_PESERTA || `Peserta ${pNo}`),
+            name: String(r.NAMA || r.NAMA_PESERTA || `Peserta ${pNo}`),
             archived: String(r.STATUS || '').toLowerCase() === 'arsip',
             rows: createEmptyRows(DEFAULT_ROW_COUNT)
           });
@@ -967,11 +879,10 @@ function importAllCsv(file) {
         ensureRowCapacity(pObj, rowNo);
         pObj.rows[rowNo - 1] = {
           no: rowNo,
-          tanggal: String(r.TANGGAL || ''),
+          tanggal: formatCleanDate(r.TANGGAL || ''),
           keterangan: String(r.KETERANGAN || ''),
           pemasukan: Number(r.PEMASUKAN) || 0,
-          pengeluaran: Number(r.PENGELUARAN) || 0,
-          periode: String(r.PERIODE || state.periods[0])
+          pengeluaran: Number(r.PENGELUARAN) || 0
         };
       });
 
@@ -1006,7 +917,7 @@ function importJsonBackup(file) {
     try {
       const parsed = JSON.parse(evt.target.result);
       if (!Array.isArray(parsed.participants)) throw new Error('Invalid JSON');
-      state = parsed;
+      state = sanitizeState(parsed);
       saveState();
       resetFormEditMode();
       renderAll();
@@ -1068,7 +979,7 @@ async function pullFromGoogleSheets() {
     const res = await fetch(url);
     const data = await res.json();
     if (data && Array.isArray(data.participants)) {
-      state = data;
+      state = sanitizeState(data);
       saveState();
       renderAll();
       msgEl.textContent = 'Data berhasil ditarik dari Google Sheets.';
@@ -1223,18 +1134,6 @@ function initEvents() {
     saveState();
     renderLedger();
     showToast(`Baris #${p.rows.length} ditambahkan.`);
-  });
-
-  // Kelola Sesi
-  document.getElementById('btnManagePeriods').addEventListener('click', () => {
-    renderPeriodManageList();
-    openModal('modalPeriods');
-  });
-  document.getElementById('addPeriodForm').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const input = document.getElementById('newPeriodName');
-    addPeriod(input.value);
-    input.value = '';
   });
 
   // Export / Import XLSX, CSV, JSON, Sync
