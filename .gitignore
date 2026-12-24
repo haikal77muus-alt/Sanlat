@@ -1,0 +1,12 @@
+# File sistem & IDE
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# File sementara & log
+*.log
+*.tmp
+node_modules/
+scratch/
