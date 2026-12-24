@@ -1,16 +1,19 @@
 <!DOCTYPE html>
 <html lang="id">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Manajemen Uang Saku Sanlat — Web Bendahara</title>
+  <title>Sanlat — Web Bendahara</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
   <!-- SheetJS CDN untuk Export/Import file .xlsx dan .csv -->
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.full.min.js"></script>
 </head>
+
 <body>
   <div class="app-shell">
     <!-- Top Header -->
@@ -24,7 +27,8 @@
       </div>
 
       <div class="topbar-actions">
-        <button type="button" id="saveStatus" class="save-pill sync-local" title="Klik untuk mengatur Kode Acara & Sinkronisasi Firebase">
+        <button type="button" id="saveStatus" class="save-pill sync-local"
+          title="Klik untuk mengatur Kode Acara & Sinkronisasi Firebase">
           ● Cache Lokal
         </button>
         <button type="button" id="btnToggleTheme" class="btn btn-outline" title="Ganti Mode Terang / Malam">
@@ -69,7 +73,8 @@
         <span class="stat-meta">Non-destruktif arsip</span>
       </article>
 
-      <article class="stat-card stat-card-alert" id="cardMinusFilter" role="button" tabindex="0" title="Klik untuk filter peserta bersaldo minus">
+      <article class="stat-card stat-card-alert" id="cardMinusFilter" role="button" tabindex="0"
+        title="Klik untuk filter peserta bersaldo minus">
         <span class="stat-label">Saldo Minus / Tunggakan</span>
         <strong id="dashMinusCount" class="stat-value text-rose">0</strong>
         <span class="stat-meta">Klik untuk filter</span>
@@ -80,12 +85,8 @@
     <section class="nav-bar card no-print" aria-label="Navigasi Peserta">
       <div class="nav-row">
         <div class="search-wrap">
-          <input
-            type="search"
-            id="searchParticipant"
-            placeholder="Cari nama atau nomor peserta..."
-            autocomplete="off"
-          />
+          <input type="search" id="searchParticipant" placeholder="Cari nama atau nomor peserta..."
+            autocomplete="off" />
         </div>
 
         <div class="filter-pills" role="group" aria-label="Filter status peserta">
@@ -158,12 +159,7 @@
 
             <div class="field">
               <label for="txDesc">Keterangan</label>
-              <input
-                type="text"
-                id="txDesc"
-                placeholder="Contoh: Setoran awal, Jajan sore, Infak"
-                maxlength="120"
-              />
+              <input type="text" id="txDesc" placeholder="Contoh: Setoran awal, Jajan sore, Infak" maxlength="120" />
             </div>
 
             <div class="form-row-2">
@@ -282,7 +278,8 @@
             <span class="badge badge-info">Sinkron 2 Arah</span>
           </div>
           <p class="ledger-sub">
-            Edit kolom <strong>Uang Saku</strong> atau <strong>Uang Laundry</strong> untuk menyesuaikan saldo awal peserta secara otomatis.
+            Edit kolom <strong>Uang Saku</strong> atau <strong>Uang Laundry</strong> untuk menyesuaikan saldo awal
+            peserta secara otomatis.
           </p>
         </div>
         <div class="ledger-actions no-print">
@@ -317,7 +314,8 @@
   </div>
 
   <!-- Modal Tambah / Edit Peserta -->
-  <div id="modalParticipant" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalParticipantTitle">
+  <div id="modalParticipant" class="modal hidden" role="dialog" aria-modal="true"
+    aria-labelledby="modalParticipantTitle">
     <div class="modal-backdrop"></div>
     <div class="modal-box">
       <div class="modal-head">
@@ -353,7 +351,8 @@
         <div class="sync-block">
           <h4>0. Sinkronisasi Real-Time Firebase Firestore (Lintas Device)</h4>
           <p class="muted">
-            Masukkan <strong>Kode Acara</strong> yang sama di HP &amp; laptop agar data tersinkron real-time lewat Firestore
+            Masukkan <strong>Kode Acara</strong> yang sama di HP &amp; laptop agar data tersinkron real-time lewat
+            Firestore
             (<code>sanlat_events/{kode}</code>). Isi <code>firebase-config.js</code> untuk mengaktifkan.
           </p>
           <div class="event-connect-row">
@@ -365,7 +364,8 @@
 
         <div class="sync-block">
           <h4>1. Backup &amp; Restore JSON (Pindah HP ↔ Laptop)</h4>
-          <p class="muted">Simpan seluruh data peserta dan riwayat transaksi ke file JSON atau pulihkan dari perangkat lain.</p>
+          <p class="muted">Simpan seluruh data peserta dan riwayat transaksi ke file JSON atau pulihkan dari perangkat
+            lain.</p>
           <div class="btn-group">
             <button type="button" id="btnExportJson" class="btn btn-primary">Download Backup JSON</button>
             <label for="importJsonInput" class="btn btn-outline file-btn">
@@ -377,7 +377,8 @@
 
         <div class="sync-block">
           <h4>2. Export / Import CSV (Google Sheets)</h4>
-          <p class="muted">Export seluruh transaksi ke CSV untuk dibuka di Google Sheets, atau import kembali CSV berformat standar.</p>
+          <p class="muted">Export seluruh transaksi ke CSV untuk dibuka di Google Sheets, atau import kembali CSV
+            berformat standar.</p>
           <div class="btn-group">
             <button type="button" id="btnExportAllCsv" class="btn btn-secondary">Export Semua ke CSV</button>
             <label for="importCsvInput" class="btn btn-outline file-btn">
@@ -389,7 +390,8 @@
 
         <div class="sync-block">
           <h4>3. Sinkronisasi Google Sheets Webhook (Opsional)</h4>
-          <p class="muted">Tempel URL Web App Google Apps Script Anda untuk kirim/ambil snapshot data langsung antar perangkat.</p>
+          <p class="muted">Tempel URL Web App Google Apps Script Anda untuk kirim/ambil snapshot data langsung antar
+            perangkat.</p>
           <div class="field">
             <input type="url" id="gsheetUrlInput" placeholder="https://script.google.com/macros/s/.../exec" />
           </div>
@@ -415,4 +417,5 @@
 
   <script type="module" src="script.js"></script>
 </body>
+
 </html>
