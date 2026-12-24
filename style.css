@@ -133,11 +133,49 @@ body {
 
 .save-pill {
   font-size: 0.78rem;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--emerald);
   background: var(--emerald-soft);
-  padding: 5px 10px;
+  padding: 5px 11px;
   border-radius: 999px;
+  border: 1px solid transparent;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.save-pill.sync-synced {
+  color: var(--emerald);
+  background: var(--emerald-soft);
+  border-color: rgba(5, 150, 105, 0.25);
+}
+
+.save-pill.sync-saving {
+  color: var(--amber);
+  background: var(--amber-soft);
+  border-color: rgba(217, 119, 6, 0.25);
+}
+
+.save-pill.sync-offline {
+  color: var(--rose);
+  background: var(--rose-soft);
+  border-color: rgba(220, 38, 38, 0.25);
+}
+
+.save-pill.sync-local {
+  color: var(--text-muted);
+  background: var(--surface-alt);
+  border-color: var(--border-strong);
+}
+
+.event-connect-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.event-connect-row input {
+  flex: 1;
 }
 
 /* Buttons */
@@ -1049,8 +1087,8 @@ select:focus {
 @media print {
   body,
   [data-theme="dark"] body {
-    background: #fff;
-    color: #000;
+    background: #fff !important;
+    color: #000 !important;
   }
   .no-print {
     display: none !important;
@@ -1062,19 +1100,50 @@ select:focus {
   .workspace-grid {
     display: block;
   }
-  .ledger-card {
-    border: none;
-    box-shadow: none;
-    padding: 0;
+  .ledger-card,
+  .rekap-view {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    background: #fff !important;
+    color: #000 !important;
   }
   .table-responsive {
-    overflow: visible;
+    overflow: visible !important;
     border: 1px solid #000;
   }
+  .ledger-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .ledger-table thead {
+    display: table-header-group;
+  }
+  .ledger-table tfoot {
+    display: table-footer-group;
+  }
+  .ledger-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
   .ledger-table thead th,
-  .ledger-table tbody td {
-    border-color: #333;
-    padding: 6px 8px;
-    font-size: 11px;
+  .ledger-table tbody td,
+  .ledger-table tfoot td {
+    background: #fff !important;
+    color: #000 !important;
+    border-color: #333 !important;
+    padding: 5px 7px;
+    font-size: 10.5px;
+  }
+  .rekap-input {
+    border: none !important;
+    background: transparent !important;
+    color: #000 !important;
+    padding: 0 !important;
+    width: auto !important;
+  }
+  .rekap-name-btn {
+    color: #000 !important;
+    text-decoration: none !important;
   }
 }
