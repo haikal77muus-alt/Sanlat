@@ -28,6 +28,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg: #0b1310;
   --surface: #121e19;
   --surface-alt: #182721;
@@ -58,6 +59,25 @@
 *::before,
 *::after {
   box-sizing: border-box;
+}
+
+/* Custom Sleek Scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
 }
 
 body {
@@ -271,22 +291,30 @@ body {
 .stat-card {
   background: var(--surface);
   border: 1px solid var(--border);
+  border-top: 3px solid var(--border-strong);
   border-radius: var(--radius);
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 4px;
   box-shadow: var(--shadow);
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
+
+.stat-card:nth-child(1) { border-top-color: var(--emerald); }
+.stat-card:nth-child(2) { border-top-color: var(--rose); }
+.stat-card:nth-child(3) { border-top-color: var(--primary); }
+.stat-card:nth-child(4) { border-top-color: var(--secondary); }
+.stat-card:nth-child(5) { border-top-color: var(--rose); }
 
 .stat-card-alert {
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
 }
 
 .stat-card-alert:hover {
   border-color: var(--rose);
   background: var(--rose-soft);
+  transform: translateY(-1px);
 }
 
 .stat-label {
@@ -412,12 +440,15 @@ select:focus {
 
 .participant-chips {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   gap: 8px;
-  max-height: 168px;
+  max-height: 210px;
   overflow-y: auto;
   padding-top: 10px;
+  padding-right: 4px;
   border-top: 1px solid var(--border);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 .p-chip {
@@ -528,6 +559,8 @@ select:focus {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  position: sticky;
+  top: 16px;
 }
 
 .tx-form {
@@ -666,7 +699,7 @@ select:focus {
 .nama-value {
   font-size: 1.15rem;
   font-weight: 800;
-  color: var(--primary-hover);
+  color: var(--primary);
 }
 
 .nama-no-badge {
@@ -965,35 +998,42 @@ select:focus {
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
 }
 
-/* View Tabs (Buku Saku vs Rekap Saku & Laundry) */
+/* View Tabs (Buku Saku vs Buku Laundry vs Rekap Saku & Laundry) */
 .view-tabs {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 4px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  width: fit-content;
+  max-width: 100%;
 }
 
 .view-tab {
-  padding: 9px 18px;
+  padding: 8px 16px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--text-muted);
   font-family: inherit;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   font-weight: 700;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
 }
 
 .view-tab:hover {
-  border-color: var(--primary);
+  background: var(--surface-alt);
   color: var(--text);
 }
 
 .view-tab.active {
   background: var(--primary);
-  border-color: var(--primary);
   color: #fff;
+  box-shadow: 0 2px 6px rgba(15, 118, 110, 0.25);
 }
 
 /* Rekap Saku & Laundry Table */
@@ -1003,6 +1043,25 @@ select:focus {
 
 .rekap-table th.col-rekap-name {
   min-width: 170px;
+}
+
+/* Pemisah visual tegas antara blok Uang Saku dan Uang Laundry */
+.rekap-table thead th:nth-child(5),
+.rekap-table tbody td:nth-child(5),
+.rekap-table tfoot td:nth-child(4) {
+  border-right: 2px solid var(--border-strong);
+}
+
+.rekap-table thead th:nth-child(3),
+.rekap-table thead th:nth-child(4),
+.rekap-table thead th:nth-child(5) {
+  background: var(--primary-soft);
+}
+
+.rekap-table thead th:nth-child(6),
+.rekap-table thead th:nth-child(7),
+.rekap-table thead th:nth-child(8) {
+  background: var(--amber-soft);
 }
 
 .rekap-name-btn {
@@ -1062,11 +1121,32 @@ select:focus {
   .workspace-grid {
     grid-template-columns: 1fr;
   }
+  .sidebar-panel {
+    position: static;
+  }
 }
 
 @media (max-width: 640px) {
   .app-shell {
     padding: 10px;
+  }
+  .topbar-actions {
+    width: 100%;
+  }
+  .topbar-actions .btn,
+  .topbar-actions .save-pill {
+    flex: 1 1 auto;
+    text-align: center;
+    justify-content: center;
+  }
+  .view-tabs {
+    width: 100%;
+  }
+  .view-tab {
+    flex: 1 1 auto;
+    text-align: center;
+    padding: 8px 10px;
+    font-size: 0.8rem;
   }
   .dashboard-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1080,6 +1160,14 @@ select:focus {
   .quick-jump select {
     flex: 1;
     min-width: 0;
+  }
+  .ledger-totals {
+    margin-left: 0;
+    width: 100%;
+    justify-content: space-between;
+  }
+  .total-item {
+    align-items: flex-start;
   }
 }
 
