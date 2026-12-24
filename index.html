@@ -24,7 +24,9 @@
       </div>
 
       <div class="topbar-actions">
-        <span id="saveStatus" class="save-pill" title="Penyimpanan lokal otomatis">● Tersimpan</span>
+        <button type="button" id="saveStatus" class="save-pill sync-local" title="Klik untuk mengatur Kode Acara & Sinkronisasi Firebase">
+          ● Cache Lokal
+        </button>
         <button type="button" id="btnToggleTheme" class="btn btn-outline" title="Ganti Mode Terang / Malam">
           🌙 Mode Malam
         </button>
@@ -349,6 +351,19 @@
       </div>
       <div class="modal-body sync-sections">
         <div class="sync-block">
+          <h4>0. Sinkronisasi Real-Time Firebase Firestore (Lintas Device)</h4>
+          <p class="muted">
+            Masukkan <strong>Kode Acara</strong> yang sama di HP &amp; laptop agar data tersinkron real-time lewat Firestore
+            (<code>sanlat_events/{kode}</code>). Isi <code>firebase-config.js</code> untuk mengaktifkan.
+          </p>
+          <div class="event-connect-row">
+            <input type="text" id="eventCodeInput" placeholder="sanlat-2026" maxlength="64" aria-label="Kode Acara" />
+            <button type="button" id="btnConnectEvent" class="btn btn-primary">Hubungkan</button>
+          </div>
+          <p id="firebaseSyncMsg" class="muted small"></p>
+        </div>
+
+        <div class="sync-block">
           <h4>1. Backup &amp; Restore JSON (Pindah HP ↔ Laptop)</h4>
           <p class="muted">Simpan seluruh data peserta dan riwayat transaksi ke file JSON atau pulihkan dari perangkat lain.</p>
           <div class="btn-group">
@@ -398,6 +413,6 @@
   <!-- Toast Notifikasi -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="script.js"></script>
+  <script type="module" src="script.js"></script>
 </body>
 </html>
