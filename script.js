@@ -1,15 +1,35 @@
 /**
- * Aplikasi Manajemen Uang Saku Sanlat — Web Bendahara
- * Arsitektur modular vanilla JS: State -> Kalkulasi -> Render -> Export/Import & Sync
+ * Aplikasi Manajemen Uang Saku & Laundry Sanlat — Web Bendahara
+ * Arsitektur modular ES Module: Firebase Firestore Sync + Local Cache + SheetJS Export
  */
+
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js';
+import {
+  getFirestore,
+  doc,
+  setDoc,
+  onSnapshot
+} from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js';
+import {
+  firebaseConfig,
+  DEFAULT_EVENT_CODE,
+  COLLECTION_NAME
+} from './firebase-config.js';
 
 /* ==========================================================================
    1. CONSTANTS & DEFAULT SEED
    ========================================================================== */
 const STORAGE_KEY = 'sanlat_uang_saku_v1';
 const GSHEET_URL_KEY = 'sanlat_gsheet_webhook_url';
+const EVENT_CODE_KEY = 'sanlat_event_code_v1';
 const THEME_KEY = 'sanlat_theme_v1';
 const DEFAULT_ROW_COUNT = 20;
+const CLIENT_ID = `cli-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+let db = null;
+let unsubscribeSnapshot = null;
+let cloudSaveTimer = null;
+let activeEventCode = (localStorage.getItem(EVENT_CODE_KEY) || DEFAULT_EVENT_CODE).trim();
 
 /** Membuat slot baris kosong default 1..count */
 function createEmptyRows(count = DEFAULT_ROW_COUNT, pos = 'SAKU') {
@@ -192,11 +212,143 @@ function loadState() {
   }
 }
 
-function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+function setSyncStatus(mode, text) {
   const pill = document.getElementById('saveStatus');
-  if (pill) {
-    pill.textContent = '● Tersimpan';
+  if (!pill) return;
+  pill.classList.remove('sync-synced', 'sync-saving', 'sync-offline', 'sync-local');
+  pill.classList.add(`sync-${mode}`);
+  pill.textContent = `● ${text}`;
+}
+
+function isFirebaseConfigured() {
+  return Boolean(
+    firebaseConfig &&
+    firebaseConfig.apiKey &&
+    !String(firebaseConfig.apiKey).startsWith('YOUR_') &&
+    firebaseConfig.projectId &&
+    !String(firebaseConfig.projectId).startsWith('YOUR_')
+  );
+}
+
+function initFirebase() {
+  const msgEl = document.getElementById('firebaseSyncMsg');
+  if (!isFirebaseConfigured()) {
+    setSyncStatus('local', 'Cache Lokal');
+    if (msgEl) {
+      msgEl.textContent = 'Firebase belum dikonfigurasi. Isi firebase-config.js untuk mengaktifkan sync lintas perangkat.';
+    }
+    return false;
+  }
+  try {
+    const app = initializeApp(firebaseConfig);
+    db = getFirestore(app);
+    return true;
+  } catch (err) {
+    console.warn('Gagal inisialisasi Firebase:', err);
+    setSyncStatus('offline', 'Offline/Cache');
+    if (msgEl) msgEl.textContent = 'Gagal menginisialisasi Firebase. Berjalan di mode Offline/Cache.';
+    return false;
+  }
+}
+
+function sanitizeEventCode(code) {
+  return String(code || '').trim().toLowerCase().replace(/[^a-z0-9-_]/g, '').slice(0, 64);
+}
+
+function connectEventCode(code, showNotice = false) {
+  const cleanCode = sanitizeEventCode(code) || DEFAULT_EVENT_CODE;
+  activeEventCode = cleanCode;
+  localStorage.setItem(EVENT_CODE_KEY, cleanCode);
+
+  const input = document.getElementById('eventCodeInput');
+  if (input) input.value = cleanCode;
+
+  const msgEl = document.getElementById('firebaseSyncMsg');
+
+  if (!db) {
+    if (!initFirebase()) return;
+  }
+
+  if (typeof unsubscribeSnapshot === 'function') {
+    unsubscribeSnapshot();
+    unsubscribeSnapshot = null;
+  }
+
+  setSyncStatus('saving', 'Menghubungkan...');
+  const eventRef = doc(db, COLLECTION_NAME, cleanCode);
+
+  unsubscribeSnapshot = onSnapshot(
+    eventRef,
+    (snapshot) => {
+      if (snapshot.metadata && snapshot.metadata.hasPendingWrites) {
+        return;
+      }
+      if (!snapshot.exists()) {
+        // Dokumen acara baru: dorong state lokal sebagai data awal
+        pushStateToFirestore();
+        if (msgEl) msgEl.textContent = `Kode "${cleanCode}" dibuat & tersinkron.`;
+        if (showNotice) showToast(`Kode Acara "${cleanCode}" terhubung.`);
+        return;
+      }
+
+      const data = snapshot.data();
+      if (data && data.updatedBy === CLIENT_ID) {
+        setSyncStatus('synced', `Tersinkron (${cleanCode})`);
+        return;
+      }
+      if (data && data.payload && Array.isArray(data.payload.participants)) {
+        state = sanitizeState(data.payload);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        resetFormEditMode();
+        renderAll();
+        setSyncStatus('synced', `Tersinkron (${cleanCode})`);
+        if (msgEl) msgEl.textContent = `Tersinkron real-time dengan "${cleanCode}".`;
+        if (showNotice) showToast(`Tersinkron dengan Kode Acara "${cleanCode}".`);
+      }
+    },
+    (err) => {
+      console.warn('Firestore onSnapshot error:', err);
+      setSyncStatus('offline', 'Offline/Cache');
+      if (msgEl) {
+        msgEl.textContent = 'Koneksi Firestore terputus atau izin ditolak. Data tetap aman di cache lokal.';
+      }
+    }
+  );
+}
+
+async function pushStateToFirestore() {
+  if (!db || !activeEventCode) return;
+  setSyncStatus('saving', 'Menyimpan...');
+  try {
+    const eventRef = doc(db, COLLECTION_NAME, activeEventCode);
+    await setDoc(eventRef, {
+      payload: state,
+      updatedBy: CLIENT_ID,
+      updatedAt: new Date().toISOString()
+    });
+    setSyncStatus('synced', `Tersinkron (${activeEventCode})`);
+    const msgEl = document.getElementById('firebaseSyncMsg');
+    if (msgEl) msgEl.textContent = `Tersinkron real-time dengan "${activeEventCode}".`;
+  } catch (err) {
+    console.warn('Gagal menyimpan ke Firestore:', err);
+    setSyncStatus('offline', 'Offline/Cache');
+  }
+}
+
+function scheduleCloudSave() {
+  if (!db) return;
+  setSyncStatus('saving', 'Menyimpan...');
+  clearTimeout(cloudSaveTimer);
+  cloudSaveTimer = setTimeout(() => {
+    pushStateToFirestore();
+  }, 500);
+}
+
+function saveState(skipCloud = false) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  if (!skipCloud) {
+    if (db) scheduleCloudSave();
+    else setSyncStatus('local', 'Cache Lokal');
   }
 }
 
@@ -1621,9 +1773,21 @@ function initEvents() {
   });
   document.getElementById('btnExportCsv').addEventListener('click', exportCurrentCsv);
 
+  document.getElementById('saveStatus').addEventListener('click', () => {
+    document.getElementById('gsheetUrlInput').value = localStorage.getItem(GSHEET_URL_KEY) || '';
+    document.getElementById('eventCodeInput').value = activeEventCode;
+    openModal('modalSync');
+  });
+
   document.getElementById('btnSyncModal').addEventListener('click', () => {
     document.getElementById('gsheetUrlInput').value = localStorage.getItem(GSHEET_URL_KEY) || '';
+    document.getElementById('eventCodeInput').value = activeEventCode;
     openModal('modalSync');
+  });
+
+  document.getElementById('btnConnectEvent').addEventListener('click', () => {
+    const code = document.getElementById('eventCodeInput').value;
+    connectEventCode(code, true);
   });
   document.getElementById('btnExportJson').addEventListener('click', exportJsonBackup);
   document.getElementById('importJsonInput').addEventListener('change', (e) => {
@@ -1659,6 +1823,16 @@ function initEvents() {
 document.addEventListener('DOMContentLoaded', () => {
   initTheme();
   initEvents();
+  document.getElementById('eventCodeInput').value = activeEventCode;
   resetFormEditMode();
   renderAll();
+  if (initFirebase()) {
+    connectEventCode(activeEventCode, false);
+  }
+  window.addEventListener('offline', () => {
+    if (db) setSyncStatus('offline', 'Offline/Cache');
+  });
+  window.addEventListener('online', () => {
+    if (db) connectEventCode(activeEventCode, false);
+  });
 });
