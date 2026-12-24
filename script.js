@@ -630,19 +630,58 @@ function renderNavigation() {
   }
 
   filtered.forEach((p) => {
-    const ledger = computeParticipantLedger(p, getActiveBookPos());
+    const s = computeParticipantPosSummary(p);
+    const totalRekap = s.sakuSisa + s.laundrySisa;
+    const isRekapView = state.activeView === 'rekap';
+    const isLaundryView = state.activeView === 'laundry';
+
+    let displayBal = s.sakuSisa;
+    let isMinus = s.sakuSisa < 0;
+    let subHtml = '';
+    let tooltip = `Saku: ${formatRupiah(s.sakuSisa)} | Laundry: ${formatRupiah(s.laundrySisa)}`;
+
+    if (isLaundryView) {
+      displayBal = s.laundrySisa;
+      isMinus = s.laundrySisa < 0;
+      tooltip = `Saldo Laundry: ${formatRupiah(s.laundrySisa)} (Saku: ${formatRupiah(s.sakuSisa)})`;
+    } else if (isRekapView) {
+      displayBal = totalRekap;
+      isMinus = s.sakuSisa < 0 || s.laundrySisa < 0 || totalRekap < 0;
+      const minusBadge = isMinus ? '<span class="p-chip-minus-badge" title="Ada saldo minus">!</span>' : '';
+      subHtml = `<span class="p-chip-sub">S: ${formatRupiah(s.sakuSisa)} · L: ${formatRupiah(s.laundrySisa)}${minusBadge}</span>`;
+      tooltip = `Total Rekap: ${formatRupiah(totalRekap)} (Saku: ${formatRupiah(s.sakuSisa)} · Laundry: ${formatRupiah(s.laundrySisa)})`;
+    }
+
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'p-chip';
+    btn.title = tooltip;
     if (p.id === state.selectedParticipantId) btn.classList.add('active');
-    if (ledger.isMinus) btn.classList.add('is-minus');
+    if (isMinus) btn.classList.add('is-minus');
     if (p.archived) btn.classList.add('is-archived');
 
-    btn.innerHTML = `<span class="p-chip-name">#${p.no} ${escapeHtml(p.name)}</span><span class="p-chip-bal">${formatRupiah(ledger.balance)}</span>`;
+    btn.innerHTML = `
+      <span class="p-chip-top">
+        <span class="p-chip-name">#${p.no} ${escapeHtml(p.name)}</span>
+        <span class="p-chip-bal">${formatRupiah(displayBal)}</span>
+      </span>
+      ${subHtml}
+    `;
     btn.addEventListener('click', () => {
       state.selectedParticipantId = p.id;
-      resetFormEditMode(p);
-      renderAll();
+      saveState();
+      if (state.activeView === 'rekap') {
+        renderNavigation();
+        renderFormDropdowns();
+        renderRekapSakuLaundry();
+        const rowEl = document.querySelector(`#rekapBody tr[data-participant-id="${p.id}"]`);
+        if (rowEl) {
+          rowEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      } else {
+        resetFormEditMode(p);
+        renderAll();
+      }
     });
     chipsEl.appendChild(btn);
   });
@@ -779,7 +818,9 @@ function renderRekapSakuLaundry() {
     sumLaundrySisa += s.laundrySisa;
 
     const tr = document.createElement('tr');
+    tr.dataset.participantId = p.id;
     if (p.archived) tr.classList.add('row-empty');
+    if (p.id === state.selectedParticipantId) tr.classList.add('row-selected');
 
     tr.innerHTML = `
       <td class="cell-no">${p.no}</td>
@@ -810,6 +851,15 @@ function renderRekapSakuLaundry() {
       input.addEventListener('change', () => {
         adjustPosOpeningBalance(p, input.dataset.pos, input.value);
       });
+    });
+
+    tr.addEventListener('click', (e) => {
+      if (e.target.closest('input, button')) return;
+      state.selectedParticipantId = p.id;
+      saveState();
+      renderNavigation();
+      renderFormDropdowns();
+      renderRekapSakuLaundry();
     });
 
     tbody.appendChild(tr);
@@ -1426,8 +1476,8 @@ function initEvents() {
       setActiveView(btn.dataset.view);
       if (btn.dataset.view === 'ledger' || btn.dataset.view === 'laundry') {
         resetFormEditMode();
-        renderAll();
       }
+      renderAll();
     });
   });
 
