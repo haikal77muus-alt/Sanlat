@@ -1042,7 +1042,11 @@ function escapeHtml(str) {
    7. XLSX / CSV / JSON IMPORT & EXPORT (SheetJS)
    ========================================================================== */
 function sanitizeSheetName(raw) {
-  return String(raw).replace(/[:\\/?*\[\]]/g, '').trim().slice(0, 31);
+  return String(raw || '')
+    .replace(/[:\\/?*\[\]]/g, '')
+    .replace(/^'+|'+$/g, '')
+    .trim()
+    .slice(0, 31);
 }
 
 function formatCleanDate(val) {
@@ -1058,183 +1062,224 @@ function formatCleanDate(val) {
 
 function exportToXlsx() {
   if (typeof XLSX === 'undefined') {
-    alert('Library SheetJS gagal dimuat. Periksa koneksi internet Anda.');
+    alert('Library SheetJS gagal dimuat. Periksa koneksi internet Anda lalu refresh halaman.');
     return;
   }
 
-  const wb = XLSX.utils.book_new();
+  try {
+    const wb = XLSX.utils.book_new();
 
-  // 1. Sheet pertama: REKAP (ringkasan peserta aktif vs arsip)
-  const activeCount = state.participants.filter((p) => !p.archived).length;
-  const archivedCount = state.participants.length - activeCount;
-  const minusCount = state.participants.filter((p) => computeParticipantLedger(p).isMinus).length;
+    // 1. Sheet pertama: REKAP (ringkasan peserta aktif vs arsip, gabungan Saku + Laundry)
+    const activeCount = state.participants.filter((p) => !p.archived).length;
+    const archivedCount = state.participants.length - activeCount;
+    const minusCount = state.participants.filter((p) => {
+      const s = computeParticipantPosSummary(p);
+      return s.sakuSisa < 0 || s.laundrySisa < 0;
+    }).length;
 
-  const rekapAoa = [
-    ['REKAP PESERTA UANG SAKU SANLAT'],
-    ['Peserta Aktif', activeCount, 'Peserta Arsip', archivedCount, 'Saldo Minus', minusCount],
-    [],
-    ['NO', 'NAMA', 'STATUS', 'TOTAL PEMASUKAN', 'TOTAL PENGELUARAN', 'SALDO AKHIR']
-  ];
-  state.participants.forEach((p) => {
-    const ledger = computeParticipantLedger(p);
-    rekapAoa.push([
-      Number(p.no),
-      p.name,
-      p.archived ? 'Arsip' : 'Aktif',
-      { t: 'n', v: ledger.totalIn, z: '#,##0' },
-      { t: 'n', v: ledger.totalOut, z: '#,##0' },
-      { t: 'n', v: ledger.balance, z: '#,##0' }
-    ]);
-  });
-
-  const wsRekap = XLSX.utils.aoa_to_sheet(rekapAoa);
-  wsRekap['!cols'] = [
-    { wch: 6 },
-    { wch: 28 },
-    { wch: 12 },
-    { wch: 18 },
-    { wch: 18 },
-    { wch: 16 }
-  ];
-  XLSX.utils.book_append_sheet(wb, wsRekap, 'REKAP');
-
-  // 2. Sheet SAKU & LAUNDRY (layout persis SAKU & LAUNDRY.xlsx dengan rumus =D4-E4, =G4-H4, SUM)
-  const slAoa = [
-    ['', 'REKAP UANG SAKU & LAUNDRY SANLAT'],
-    [],
-    ['', 'No', 'Nama', 'Uang Saku', 'Keluar', 'Sisa', 'Uang Laundry', 'Keluar', 'Sisa']
-  ];
-
-  const startSlRow = 4;
-  state.participants.forEach((p, idx) => {
-    const rowNum = startSlRow + idx;
-    const s = computeParticipantPosSummary(p);
-    slAoa.push([
-      '',
-      Number(p.no),
-      p.name,
-      { t: 'n', v: s.sakuIn, z: '#,##0' },
-      { t: 'n', v: s.sakuOut, z: '#,##0' },
-      { t: 'n', f: `D${rowNum}-E${rowNum}`, v: s.sakuSisa, z: '#,##0' },
-      { t: 'n', v: s.laundryIn, z: '#,##0' },
-      { t: 'n', v: s.laundryOut, z: '#,##0' },
-      { t: 'n', f: `G${rowNum}-H${rowNum}`, v: s.laundrySisa, z: '#,##0' }
-    ]);
-  });
-
-  const lastSlRow = startSlRow + state.participants.length - 1;
-  if (state.participants.length > 0) {
-    slAoa.push([
-      '',
-      '',
-      'TOTAL',
-      { t: 'n', f: `SUM(D${startSlRow}:D${lastSlRow})`, v: 0, z: '#,##0' },
-      { t: 'n', f: `SUM(E${startSlRow}:E${lastSlRow})`, v: 0, z: '#,##0' },
-      { t: 'n', f: `SUM(F${startSlRow}:F${lastSlRow})`, v: 0, z: '#,##0' },
-      { t: 'n', f: `SUM(G${startSlRow}:G${lastSlRow})`, v: 0, z: '#,##0' },
-      { t: 'n', f: `SUM(H${startSlRow}:H${lastSlRow})`, v: 0, z: '#,##0' },
-      { t: 'n', f: `SUM(I${startSlRow}:I${lastSlRow})`, v: 0, z: '#,##0' }
-    ]);
-  }
-
-  const wsSL = XLSX.utils.aoa_to_sheet(slAoa);
-  wsSL['!cols'] = [
-    { wch: 3 },  // Kolom A (margin)
-    { wch: 6 },  // Kolom B (No)
-    { wch: 26 }, // Kolom C (Nama)
-    { wch: 15 }, // Kolom D (Uang Saku)
-    { wch: 14 }, // Kolom E (Keluar)
-    { wch: 15 }, // Kolom F (Sisa)
-    { wch: 15 }, // Kolom G (Uang Laundry)
-    { wch: 14 }, // Kolom H (Keluar)
-    { wch: 15 }  // Kolom I (Sisa)
-  ];
-  XLSX.utils.book_append_sheet(wb, wsSL, 'SAKU & LAUNDRY');
-
-  // 3. Satu sheet per peserta aktif (layout berdampingan Saku B-G & Laundry I-N persis Uang Saku sanlat (1).xlsx)
-  const usedSheetNames = new Set(['REKAP', 'SAKU & LAUNDRY']);
-  state.participants
-    .filter((p) => !p.archived)
-    .forEach((p) => {
-      let sheetName = sanitizeSheetName(p.name || p.no);
-      if (!sheetName) sheetName = String(p.no);
-      if (usedSheetNames.has(sheetName)) {
-        sheetName = sanitizeSheetName(`${p.no}_${p.name}`);
-      }
-      if (!sheetName || usedSheetNames.has(sheetName)) return;
-      usedSheetNames.add(sheetName);
-
-      const sakuLedger = computeParticipantLedger(p, 'SAKU');
-      const laundryLedger = computeParticipantLedger(p, 'LAUNDRY');
-      const rowCount = Math.max(DEFAULT_ROW_COUNT, sakuLedger.rows.length, laundryLedger.rows.length);
-
-      const aoa = [
-        [], // Baris 1
-        [], // Baris 2
-        ['', '', `Nama: ${p.name}`], // Baris 3, Kolom C
-        [], // Baris 4
-        [
-          '', 'NO', 'TANGGAL', 'KETERANGAN', 'PEMASUKAN', 'PENGELUARAN', 'UANG',
-          '', 'NO', 'TANGGAL', 'KETERANGAN', 'PEMASUKAN', 'PENGELUARAN', 'UANG'
-        ] // Baris 5: Saku (B-G), spacer (H), Laundry (I-N)
-      ];
-
-      for (let idx = 0; idx < rowCount; idx++) {
-        const sr = sakuLedger.rows[idx] || {
-          no: idx + 1, tanggal: '', keterangan: '', pemasukan: 0, pengeluaran: 0, uang: idx === 0 ? 0 : (sakuLedger.rows[idx - 1]?.uang || 0)
-        };
-        const lr = laundryLedger.rows[idx] || {
-          no: idx + 1, tanggal: '', keterangan: '', pemasukan: 0, pengeluaran: 0, uang: idx === 0 ? 0 : (laundryLedger.rows[idx - 1]?.uang || 0)
-        };
-        const excelRow = idx + 6;
-        const sakuFormula = idx === 0
-          ? `E${excelRow}-F${excelRow}`
-          : `G${excelRow - 1}+E${excelRow}-F${excelRow}`;
-        const laundryFormula = idx === 0
-          ? `L${excelRow}-M${excelRow}`
-          : `N${excelRow - 1}+L${excelRow}-M${excelRow}`;
-
-        aoa.push([
-          '',
-          idx + 1,
-          formatCleanDate(sr.tanggal),
-          sr.keterangan ? String(sr.keterangan).trim() : '',
-          { t: 'n', v: Number(sr.pemasukan) || 0, z: '#,##0' },
-          { t: 'n', v: Number(sr.pengeluaran) || 0, z: '#,##0' },
-          { t: 'n', f: sakuFormula, v: Number(sr.uang) || 0, z: '#,##0' },
-          '',
-          idx + 1,
-          formatCleanDate(lr.tanggal),
-          lr.keterangan ? String(lr.keterangan).trim() : '',
-          { t: 'n', v: Number(lr.pemasukan) || 0, z: '#,##0' },
-          { t: 'n', v: Number(lr.pengeluaran) || 0, z: '#,##0' },
-          { t: 'n', f: laundryFormula, v: Number(lr.uang) || 0, z: '#,##0' }
-        ]);
-      }
-
-      const ws = XLSX.utils.aoa_to_sheet(aoa);
-      ws['!cols'] = [
-        { wch: 3 },  // A margin
-        { wch: 5 },  // B NO Saku
-        { wch: 14 }, // C TANGGAL Saku
-        { wch: 24 }, // D KETERANGAN Saku
-        { wch: 14 }, // E PEMASUKAN Saku
-        { wch: 14 }, // F PENGELUARAN Saku
-        { wch: 14 }, // G UANG Saku
-        { wch: 3 },  // H spacer
-        { wch: 5 },  // I NO Laundry
-        { wch: 14 }, // J TANGGAL Laundry
-        { wch: 20 }, // K KETERANGAN Laundry
-        { wch: 14 }, // L PEMASUKAN Laundry
-        { wch: 14 }, // M PENGELUARAN Laundry
-        { wch: 14 }  // N UANG Laundry
-      ];
-
-      XLSX.utils.book_append_sheet(wb, ws, sheetName);
+    const rekapAoa = [
+      ['REKAP PESERTA UANG SAKU & LAUNDRY SANLAT'],
+      ['Peserta Aktif', activeCount, 'Peserta Arsip', archivedCount, 'Saldo Minus', minusCount],
+      [],
+      ['NO', 'NAMA', 'STATUS', 'TOTAL PEMASUKAN', 'TOTAL PENGELUARAN', 'SALDO AKHIR']
+    ];
+    state.participants.forEach((p) => {
+      const s = computeParticipantPosSummary(p);
+      rekapAoa.push([
+        Number(p.no) || 0,
+        String(p.name || ''),
+        p.archived ? 'Arsip' : 'Aktif',
+        { t: 'n', v: s.sakuIn + s.laundryIn, z: '#,##0' },
+        { t: 'n', v: s.sakuOut + s.laundryOut, z: '#,##0' },
+        { t: 'n', v: s.sakuSisa + s.laundrySisa, z: '#,##0' }
+      ]);
     });
 
-  XLSX.writeFile(wb, `Uang_Saku_Sanlat_${new Date().toISOString().slice(0, 10)}.xlsx`);
-  showToast('File XLSX berhasil di-export (format berdampingan Saku & Laundry).');
+    const wsRekap = XLSX.utils.aoa_to_sheet(rekapAoa);
+    wsRekap['!cols'] = [
+      { wch: 6 },
+      { wch: 28 },
+      { wch: 12 },
+      { wch: 18 },
+      { wch: 18 },
+      { wch: 16 }
+    ];
+    XLSX.utils.book_append_sheet(wb, wsRekap, 'REKAP');
+
+    // 2. Sheet SAKU & LAUNDRY (layout persis SAKU & LAUNDRY.xlsx dengan rumus =D4-E4, =G4-H4, SUM)
+    const slAoa = [
+      ['', 'REKAP UANG SAKU & LAUNDRY SANLAT'],
+      [],
+      ['', 'No', 'Nama', 'Uang Saku', 'Keluar', 'Sisa', 'Uang Laundry', 'Keluar', 'Sisa']
+    ];
+
+    const startSlRow = 4;
+    let sumSakuIn = 0;
+    let sumSakuOut = 0;
+    let sumSakuSisa = 0;
+    let sumLaundryIn = 0;
+    let sumLaundryOut = 0;
+    let sumLaundrySisa = 0;
+
+    state.participants.forEach((p, idx) => {
+      const rowNum = startSlRow + idx;
+      const s = computeParticipantPosSummary(p);
+      sumSakuIn += s.sakuIn;
+      sumSakuOut += s.sakuOut;
+      sumSakuSisa += s.sakuSisa;
+      sumLaundryIn += s.laundryIn;
+      sumLaundryOut += s.laundryOut;
+      sumLaundrySisa += s.laundrySisa;
+
+      slAoa.push([
+        '',
+        Number(p.no) || 0,
+        String(p.name || ''),
+        { t: 'n', v: s.sakuIn, z: '#,##0' },
+        { t: 'n', v: s.sakuOut, z: '#,##0' },
+        { t: 'n', f: `D${rowNum}-E${rowNum}`, v: s.sakuSisa, z: '#,##0' },
+        { t: 'n', v: s.laundryIn, z: '#,##0' },
+        { t: 'n', v: s.laundryOut, z: '#,##0' },
+        { t: 'n', f: `G${rowNum}-H${rowNum}`, v: s.laundrySisa, z: '#,##0' }
+      ]);
+    });
+
+    const lastSlRow = startSlRow + state.participants.length - 1;
+    if (state.participants.length > 0) {
+      slAoa.push([
+        '',
+        '',
+        'TOTAL',
+        { t: 'n', f: `SUM(D${startSlRow}:D${lastSlRow})`, v: sumSakuIn, z: '#,##0' },
+        { t: 'n', f: `SUM(E${startSlRow}:E${lastSlRow})`, v: sumSakuOut, z: '#,##0' },
+        { t: 'n', f: `SUM(F${startSlRow}:F${lastSlRow})`, v: sumSakuSisa, z: '#,##0' },
+        { t: 'n', f: `SUM(G${startSlRow}:G${lastSlRow})`, v: sumLaundryIn, z: '#,##0' },
+        { t: 'n', f: `SUM(H${startSlRow}:H${lastSlRow})`, v: sumLaundryOut, z: '#,##0' },
+        { t: 'n', f: `SUM(I${startSlRow}:I${lastSlRow})`, v: sumLaundrySisa, z: '#,##0' }
+      ]);
+    }
+
+    const wsSL = XLSX.utils.aoa_to_sheet(slAoa);
+    wsSL['!cols'] = [
+      { wch: 3 },  // Kolom A (margin)
+      { wch: 6 },  // Kolom B (No)
+      { wch: 26 }, // Kolom C (Nama)
+      { wch: 15 }, // Kolom D (Uang Saku)
+      { wch: 14 }, // Kolom E (Keluar)
+      { wch: 15 }, // Kolom F (Sisa)
+      { wch: 15 }, // Kolom G (Uang Laundry)
+      { wch: 14 }, // Kolom H (Keluar)
+      { wch: 15 }  // Kolom I (Sisa)
+    ];
+    XLSX.utils.book_append_sheet(wb, wsSL, 'SAKU & LAUNDRY');
+
+    // 3. Satu sheet per peserta aktif (layout berdampingan Saku B-G & Laundry I-N persis Uang Saku sanlat (1).xlsx)
+    // Pakai lowercase Set agar tidak bentrok nama sheet (Excel bersifat case-insensitive)
+    const usedSheetNames = new Set(['rekap', 'saku & laundry']);
+    state.participants
+      .filter((p) => !p.archived)
+      .forEach((p, pIdx) => {
+        let sheetName = sanitizeSheetName(p.name || p.no) || `Peserta_${p.no || pIdx + 1}`;
+        if (usedSheetNames.has(sheetName.toLowerCase())) {
+          sheetName = sanitizeSheetName(`${p.no}_${p.name}`) || `Peserta_${pIdx + 1}`;
+        }
+        let suffix = 2;
+        const baseName = sheetName;
+        while (usedSheetNames.has(sheetName.toLowerCase())) {
+          const tail = `_${suffix++}`;
+          sheetName = `${baseName.slice(0, 31 - tail.length)}${tail}`;
+        }
+        usedSheetNames.add(sheetName.toLowerCase());
+
+        const sakuLedger = computeParticipantLedger(p, 'SAKU');
+        const laundryLedger = computeParticipantLedger(p, 'LAUNDRY');
+        const rowCount = Math.max(DEFAULT_ROW_COUNT, sakuLedger.rows.length, laundryLedger.rows.length);
+
+        const aoa = [
+          [], // Baris 1
+          [], // Baris 2
+          ['', '', `Nama: ${p.name}`], // Baris 3, Kolom C
+          [], // Baris 4
+          [
+            '', 'NO', 'TANGGAL', 'KETERANGAN', 'PEMASUKAN', 'PENGELUARAN', 'UANG',
+            '', 'NO', 'TANGGAL', 'KETERANGAN', 'PEMASUKAN', 'PENGELUARAN', 'UANG'
+          ] // Baris 5: Saku (B-G), spacer (H), Laundry (I-N)
+        ];
+
+        let prevSaku = 0;
+        let prevLaundry = 0;
+        for (let idx = 0; idx < rowCount; idx++) {
+          const sr = sakuLedger.rows[idx] || { no: idx + 1, tanggal: '', keterangan: '', pemasukan: 0, pengeluaran: 0, uang: prevSaku };
+          const lr = laundryLedger.rows[idx] || { no: idx + 1, tanggal: '', keterangan: '', pemasukan: 0, pengeluaran: 0, uang: prevLaundry };
+          prevSaku = Number(sr.uang) || 0;
+          prevLaundry = Number(lr.uang) || 0;
+
+          const excelRow = idx + 6;
+          const sakuFormula = idx === 0
+            ? `E${excelRow}-F${excelRow}`
+            : `G${excelRow - 1}+E${excelRow}-F${excelRow}`;
+          const laundryFormula = idx === 0
+            ? `L${excelRow}-M${excelRow}`
+            : `N${excelRow - 1}+L${excelRow}-M${excelRow}`;
+
+          aoa.push([
+            '',
+            idx + 1,
+            formatCleanDate(sr.tanggal),
+            sr.keterangan ? String(sr.keterangan).trim() : '',
+            { t: 'n', v: Number(sr.pemasukan) || 0, z: '#,##0' },
+            { t: 'n', v: Number(sr.pengeluaran) || 0, z: '#,##0' },
+            { t: 'n', f: sakuFormula, v: prevSaku, z: '#,##0' },
+            '',
+            idx + 1,
+            formatCleanDate(lr.tanggal),
+            lr.keterangan ? String(lr.keterangan).trim() : '',
+            { t: 'n', v: Number(lr.pemasukan) || 0, z: '#,##0' },
+            { t: 'n', v: Number(lr.pengeluaran) || 0, z: '#,##0' },
+            { t: 'n', f: laundryFormula, v: prevLaundry, z: '#,##0' }
+          ]);
+        }
+
+        const ws = XLSX.utils.aoa_to_sheet(aoa);
+        ws['!cols'] = [
+          { wch: 3 },  // A margin
+          { wch: 5 },  // B NO Saku
+          { wch: 14 }, // C TANGGAL Saku
+          { wch: 24 }, // D KETERANGAN Saku
+          { wch: 14 }, // E PEMASUKAN Saku
+          { wch: 14 }, // F PENGELUARAN Saku
+          { wch: 14 }, // G UANG Saku
+          { wch: 3 },  // H spacer
+          { wch: 5 },  // I NO Laundry
+          { wch: 14 }, // J TANGGAL Laundry
+          { wch: 20 }, // K KETERANGAN Laundry
+          { wch: 14 }, // L PEMASUKAN Laundry
+          { wch: 14 }, // M PENGELUARAN Laundry
+          { wch: 14 }  // N UANG Laundry
+        ];
+
+        XLSX.utils.book_append_sheet(wb, ws, sheetName);
+      });
+
+    // Gunakan Blob download agar stabil di semua browser (Chrome, Edge, Safari, Android)
+    const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    const blob = new Blob([wbout], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Uang_Saku_Sanlat_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    showToast('File XLSX berhasil di-export (REKAP + SAKU & LAUNDRY + sheet peserta).');
+  } catch (err) {
+    console.error('Export XLSX error:', err);
+    alert(`Gagal export XLSX: ${err && err.message ? err.message : err}`);
+  }
 }
 
 function importFromXlsx(file) {
