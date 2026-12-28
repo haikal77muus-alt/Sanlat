@@ -20,6 +20,7 @@ import {
    1. CONSTANTS & DEFAULT SEED
    ========================================================================== */
 const STORAGE_KEY = 'sanlat_uang_saku_v2';
+const LEGACY_STORAGE_KEY = 'sanlat_uang_saku_v1';
 const GSHEET_URL_KEY = 'sanlat_gsheet_webhook_url';
 const EVENT_CODE_KEY = 'sanlat_event_code_v1';
 const THEME_KEY = 'sanlat_theme_v1';
@@ -233,7 +234,7 @@ function sanitizeState(parsed) {
 
 function loadState() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return createSeedData();
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed.participants) || parsed.participants.length === 0) {
@@ -1849,13 +1850,13 @@ function initEvents() {
   document.getElementById('btnPullGsheet').addEventListener('click', pullFromGoogleSheets);
 
   document.getElementById('btnResetDemo').addEventListener('click', () => {
-    if (confirm('Reset seluruh data ke seed awal (20 peserta default)?')) {
+    if (confirm('Reset seluruh data ke 24 peserta awal dari Uang Saku sanlat (1).xlsx?')) {
       state = createSeedData();
       saveState();
       resetFormEditMode();
       renderAll();
       closeModal('modalSync');
-      showToast('Data dikembalikan ke seed awal.');
+      showToast('Data dikembalikan ke 24 peserta awal.');
     }
   });
 }
