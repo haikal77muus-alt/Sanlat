@@ -19,7 +19,7 @@ import {
 /* ==========================================================================
    1. CONSTANTS & DEFAULT SEED
    ========================================================================== */
-const STORAGE_KEY = 'sanlat_uang_saku_v1';
+const STORAGE_KEY = 'sanlat_uang_saku_v2';
 const GSHEET_URL_KEY = 'sanlat_gsheet_webhook_url';
 const EVENT_CODE_KEY = 'sanlat_event_code_v1';
 const THEME_KEY = 'sanlat_theme_v1';
@@ -44,36 +44,70 @@ function createEmptyRows(count = DEFAULT_ROW_COUNT, pos = 'SAKU') {
   }));
 }
 
-/** Seed awal: 20 peserta (No. 1-20), dengan contoh transaksi pada Peserta 1 */
+/** Data awal dari Uang Saku sanlat (1).xlsx (hanya 24 peserta bernama; sheet 4, 5, 20, 26 dilewati) */
+const INITIAL_PARTICIPANTS_DATA = [
+  { no: 1, name: 'Aditya Naufal Dary Abbiyu', saku: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Kedatangan Awal', pemasukan: 100000, pengeluaran: 0 }, { no: 2, tanggal: '', keterangan: 'jajan kantin', pemasukan: 0, pengeluaran: 3000 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 50000, pengeluaran: 0 }] },
+  { no: 2, name: 'Ahmad alighazi Fakhrullah', saku: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Kedatangan Awal', pemasukan: 200000, pengeluaran: 0 }, { no: 2, tanggal: '', keterangan: 'jajan kantin', pemasukan: 0, pengeluaran: 9000 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 3, name: 'Anggoro sayekti', saku: [{ no: 1, tanggal: '2026-06-22', keterangan: 'Kedatangan Awal', pemasukan: 70000, pengeluaran: 0 }, { no: 2, tanggal: '', keterangan: '', pemasukan: 0, pengeluaran: 1000 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 4, name: 'Asit Khobir Ar Rafif', saku: [{ no: 1, tanggal: '2026-06-22', keterangan: 'Kedatangan Awal', pemasukan: 100000, pengeluaran: 0 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 5, name: 'Atha Maulidiy Falahy', saku: [{ no: 1, tanggal: '2026-06-22', keterangan: 'Kedatangan Awal', pemasukan: 100000, pengeluaran: 0 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 6, name: 'Athallah Pradipta Putranta', saku: [{ no: 1, tanggal: '2026-06-22', keterangan: 'Kedatangan Awal', pemasukan: 100000, pengeluaran: 0 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 7, name: 'Avicenna Faqih Bachtiar', saku: [{ no: 1, tanggal: '2026-06-22', keterangan: 'Kedatangan Awal', pemasukan: 100000, pengeluaran: 0 }, { no: 2, tanggal: '', keterangan: 'jajan kantin', pemasukan: 0, pengeluaran: 5000 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 8, name: 'Dearzaquna Kiyano Prayogo', saku: [{ no: 1, tanggal: '2026-06-22', keterangan: 'Kedatangan Awal', pemasukan: 200000, pengeluaran: 0 }, { no: 2, tanggal: '', keterangan: 'jajan kantin', pemasukan: 0, pengeluaran: 6000 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 9, name: 'Djoan Albarik', saku: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Kedatangan Awal', pemasukan: 0, pengeluaran: 0 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 20000, pengeluaran: 0 }] },
+  { no: 10, name: 'El Mauza Abizar Putra', saku: [{ no: 1, tanggal: '2026-06-22', keterangan: 'Kedatangan Awal', pemasukan: 100000, pengeluaran: 0 }, { no: 2, tanggal: '', keterangan: 'jajan kantin', pemasukan: 0, pengeluaran: 5000 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 20000, pengeluaran: 0 }] },
+  { no: 11, name: 'Fazil Aksa rohman', saku: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Kedatangan Awal', pemasukan: 180000, pengeluaran: 0 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 12, name: 'Gilang Azka Arrasyid', saku: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Kedatangan Awal', pemasukan: 100000, pengeluaran: 0 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 13, name: 'Muhammad syabil Ar-Ridho', saku: [{ no: 1, tanggal: '2026-12-24', keterangan: '', pemasukan: 0, pengeluaran: 0 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 14, name: 'M. Arsyanendra alfatih', saku: [{ no: 1, tanggal: '2026-12-24', keterangan: '', pemasukan: 10000, pengeluaran: 1000 }, { no: 2, tanggal: '', keterangan: '', pemasukan: 0, pengeluaran: 2000 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 15, name: 'Mohammad Faiz Tajudin', saku: [{ no: 1, tanggal: '2026-06-22', keterangan: 'Kedatangan Awal', pemasukan: 100000, pengeluaran: 0 }, { no: 2, tanggal: '', keterangan: 'jajan kantin', pemasukan: 0, pengeluaran: 6000 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 16, name: 'Muhammad Absar Firdan', saku: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Kedatangan Awal', pemasukan: 100000, pengeluaran: 0 }, { no: 2, tanggal: '', keterangan: 'jajan kantin', pemasukan: 0, pengeluaran: 11000 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 17, name: 'Muhammad Azafaza Azami', saku: [{ no: 1, tanggal: '2026-06-22', keterangan: '', pemasukan: 0, pengeluaran: 0 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 18, name: 'Muhammad fauzun Adzim Abdillah', saku: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Kedatangan Awal', pemasukan: 100000, pengeluaran: 0 }, { no: 2, tanggal: '', keterangan: 'jajan kantin', pemasukan: 0, pengeluaran: 4000 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 19, name: 'Muhammad Iqbal Hafiz', saku: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Kedatangan Awal', pemasukan: 100000, pengeluaran: 0 }, { no: 2, tanggal: '', keterangan: 'jajan kantin', pemasukan: 0, pengeluaran: 10000 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 20, name: 'Muhammad Jihadiy', saku: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Kedatangan Awal', pemasukan: 100000, pengeluaran: 0 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 21, name: 'Muhammad Muhsin Ubaidillah', saku: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Kedatangan Awal', pemasukan: 80000, pengeluaran: 0 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 22, name: 'Hafsy Abzari', saku: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Kedatangan Awal', pemasukan: 100000, pengeluaran: 0 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 23, name: 'Sultan Fauzan daroini', saku: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Kedatangan Awal', pemasukan: 200000, pengeluaran: 0 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] },
+  { no: 24, name: 'Zakir Nur Ibrahim', saku: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Kedatangan Awal', pemasukan: 200000, pengeluaran: 0 }], laundry: [{ no: 1, tanggal: '2026-12-24', keterangan: 'Laundry', pemasukan: 0, pengeluaran: 0 }] }
+];
+
+/** Seed awal mengikuti 24 peserta bernama dari Uang Saku sanlat (1).xlsx */
 function createSeedData() {
-  const participants = Array.from({ length: 20 }, (_, idx) => {
-    const no = idx + 1;
+  const participants = INITIAL_PARTICIPANTS_DATA.map((item) => {
     const rows = createEmptyRows(DEFAULT_ROW_COUNT, 'SAKU');
     const laundryRows = createEmptyRows(DEFAULT_ROW_COUNT, 'LAUNDRY');
 
-    if (no === 1) {
-      rows[0] = {
-        no: 1,
-        tanggal: '2026-06-22',
-        keterangan: 'Uang Saku Awal & Jajan',
-        pemasukan: 10000,
-        pengeluaran: 1000,
-        pos: 'SAKU'
-      };
-      rows[1] = {
-        no: 2,
-        tanggal: '2026-06-22',
-        keterangan: 'Jajan Sore',
-        pemasukan: 0,
-        pengeluaran: 2000,
-        pos: 'SAKU'
-      };
-    }
+    (item.saku || []).forEach((sr) => {
+      if (sr.no >= 1 && sr.no <= rows.length) {
+        rows[sr.no - 1] = {
+          no: sr.no,
+          tanggal: sr.tanggal || '',
+          keterangan: sr.keterangan || '',
+          pemasukan: Number(sr.pemasukan) || 0,
+          pengeluaran: Number(sr.pengeluaran) || 0,
+          pos: 'SAKU'
+        };
+      }
+    });
+
+    (item.laundry || []).forEach((lr) => {
+      if (lr.no >= 1 && lr.no <= laundryRows.length) {
+        laundryRows[lr.no - 1] = {
+          no: lr.no,
+          tanggal: lr.tanggal || '',
+          keterangan: lr.keterangan || '',
+          pemasukan: Number(lr.pemasukan) || 0,
+          pengeluaran: Number(lr.pengeluaran) || 0,
+          pos: 'LAUNDRY'
+        };
+      }
+    });
 
     return {
-      id: `p-${no}`,
-      no,
-      name: `Peserta ${no}`,
+      id: `p-${item.no}`,
+      no: item.no,
+      name: item.name,
       archived: false,
       rows,
       laundryRows
@@ -1151,107 +1185,90 @@ function exportToXlsx() {
   ];
   XLSX.utils.book_append_sheet(wb, wsSL, 'SAKU & LAUNDRY');
 
-  // 3. Satu sheet per peserta aktif (meniru tata letak Uang Saku sanlat.xlsx)
+  // 3. Satu sheet per peserta aktif (layout berdampingan Saku B-G & Laundry I-N persis Uang Saku sanlat (1).xlsx)
   const usedSheetNames = new Set(['REKAP', 'SAKU & LAUNDRY']);
   state.participants
     .filter((p) => !p.archived)
     .forEach((p) => {
-      let sheetName = sanitizeSheetName(p.no);
+      let sheetName = sanitizeSheetName(p.name || p.no);
+      if (!sheetName) sheetName = String(p.no);
+      if (usedSheetNames.has(sheetName)) {
+        sheetName = sanitizeSheetName(`${p.no}_${p.name}`);
+      }
       if (!sheetName || usedSheetNames.has(sheetName)) return;
       usedSheetNames.add(sheetName);
 
-      const ledger = computeParticipantLedger(p);
-      const rowCount = Math.max(DEFAULT_ROW_COUNT, ledger.rows.length);
+      const sakuLedger = computeParticipantLedger(p, 'SAKU');
+      const laundryLedger = computeParticipantLedger(p, 'LAUNDRY');
+      const rowCount = Math.max(DEFAULT_ROW_COUNT, sakuLedger.rows.length, laundryLedger.rows.length);
 
       const aoa = [
         [], // Baris 1
         [], // Baris 2
-        ['', '', `NAMA : ${p.name}`], // Baris 3, Kolom C
+        ['', '', `Nama: ${p.name}`], // Baris 3, Kolom C
         [], // Baris 4
-        ['', 'NO', 'TANGGAL', 'KETERANGAN', 'PEMASUKAN', 'PENGELUARAN', 'UANG'] // Baris 5, Kolom B-G
+        [
+          '', 'NO', 'TANGGAL', 'KETERANGAN', 'PEMASUKAN', 'PENGELUARAN', 'UANG',
+          '', 'NO', 'TANGGAL', 'KETERANGAN', 'PEMASUKAN', 'PENGELUARAN', 'UANG'
+        ] // Baris 5: Saku (B-G), spacer (H), Laundry (I-N)
       ];
 
       for (let idx = 0; idx < rowCount; idx++) {
-        const r = ledger.rows[idx] || {
-          no: idx + 1,
-          tanggal: '',
-          keterangan: '',
-          pemasukan: 0,
-          pengeluaran: 0,
-          uang: idx === 0 ? 0 : (ledger.rows[idx - 1]?.uang || 0)
+        const sr = sakuLedger.rows[idx] || {
+          no: idx + 1, tanggal: '', keterangan: '', pemasukan: 0, pengeluaran: 0, uang: idx === 0 ? 0 : (sakuLedger.rows[idx - 1]?.uang || 0)
         };
-        const excelRow = idx + 6; // Data mulai Baris 6
-        const formula = idx === 0
+        const lr = laundryLedger.rows[idx] || {
+          no: idx + 1, tanggal: '', keterangan: '', pemasukan: 0, pengeluaran: 0, uang: idx === 0 ? 0 : (laundryLedger.rows[idx - 1]?.uang || 0)
+        };
+        const excelRow = idx + 6;
+        const sakuFormula = idx === 0
           ? `E${excelRow}-F${excelRow}`
           : `G${excelRow - 1}+E${excelRow}-F${excelRow}`;
+        const laundryFormula = idx === 0
+          ? `L${excelRow}-M${excelRow}`
+          : `N${excelRow - 1}+L${excelRow}-M${excelRow}`;
 
         aoa.push([
           '',
           idx + 1,
-          formatCleanDate(r.tanggal),
-          r.keterangan ? String(r.keterangan).trim() : '',
-          { t: 'n', v: Number(r.pemasukan) || 0, z: '#,##0' },
-          { t: 'n', v: Number(r.pengeluaran) || 0, z: '#,##0' },
-          { t: 'n', f: formula, v: Number(r.uang) || 0, z: '#,##0' }
+          formatCleanDate(sr.tanggal),
+          sr.keterangan ? String(sr.keterangan).trim() : '',
+          { t: 'n', v: Number(sr.pemasukan) || 0, z: '#,##0' },
+          { t: 'n', v: Number(sr.pengeluaran) || 0, z: '#,##0' },
+          { t: 'n', f: sakuFormula, v: Number(sr.uang) || 0, z: '#,##0' },
+          '',
+          idx + 1,
+          formatCleanDate(lr.tanggal),
+          lr.keterangan ? String(lr.keterangan).trim() : '',
+          { t: 'n', v: Number(lr.pemasukan) || 0, z: '#,##0' },
+          { t: 'n', v: Number(lr.pengeluaran) || 0, z: '#,##0' },
+          { t: 'n', f: laundryFormula, v: Number(lr.uang) || 0, z: '#,##0' }
         ]);
       }
 
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       ws['!cols'] = [
-        { wch: 3 },  // Kolom A (margin)
-        { wch: 6 },  // Kolom B (NO)
-        { wch: 14 }, // Kolom C (TANGGAL)
-        { wch: 30 }, // Kolom D (KETERANGAN)
-        { wch: 15 }, // Kolom E (PEMASUKAN)
-        { wch: 15 }, // Kolom F (PENGELUARAN)
-        { wch: 15 }  // Kolom G (UANG)
+        { wch: 3 },  // A margin
+        { wch: 5 },  // B NO Saku
+        { wch: 14 }, // C TANGGAL Saku
+        { wch: 24 }, // D KETERANGAN Saku
+        { wch: 14 }, // E PEMASUKAN Saku
+        { wch: 14 }, // F PENGELUARAN Saku
+        { wch: 14 }, // G UANG Saku
+        { wch: 3 },  // H spacer
+        { wch: 5 },  // I NO Laundry
+        { wch: 14 }, // J TANGGAL Laundry
+        { wch: 20 }, // K KETERANGAN Laundry
+        { wch: 14 }, // L PEMASUKAN Laundry
+        { wch: 14 }, // M PENGELUARAN Laundry
+        { wch: 14 }  // N UANG Laundry
       ];
 
       XLSX.utils.book_append_sheet(wb, ws, sheetName);
-
-      // Tambahkan sheet Buku Laundry (L1, L2, ...) jika ada transaksi laundry
-      const laundryLedger = computeParticipantLedger(p, 'LAUNDRY');
-      if (laundryLedger.lastFilledIndex >= 0) {
-        const lSheetName = sanitizeSheetName(`L${p.no}`);
-        if (lSheetName && !usedSheetNames.has(lSheetName)) {
-          usedSheetNames.add(lSheetName);
-          const lCount = Math.max(DEFAULT_ROW_COUNT, laundryLedger.rows.length);
-          const lAoa = [
-            [],
-            [],
-            ['', '', `NAMA : ${p.name} (LAUNDRY)`],
-            [],
-            ['', 'NO', 'TANGGAL', 'KETERANGAN', 'PEMASUKAN', 'PENGELUARAN', 'UANG']
-          ];
-          for (let idx = 0; idx < lCount; idx++) {
-            const lr = laundryLedger.rows[idx] || {
-              no: idx + 1, tanggal: '', keterangan: '', pemasukan: 0, pengeluaran: 0, uang: idx === 0 ? 0 : (laundryLedger.rows[idx - 1]?.uang || 0)
-            };
-            const excelRow = idx + 6;
-            const formula = idx === 0
-              ? `E${excelRow}-F${excelRow}`
-              : `G${excelRow - 1}+E${excelRow}-F${excelRow}`;
-            lAoa.push([
-              '',
-              idx + 1,
-              formatCleanDate(lr.tanggal),
-              lr.keterangan ? String(lr.keterangan).trim() : '',
-              { t: 'n', v: Number(lr.pemasukan) || 0, z: '#,##0' },
-              { t: 'n', v: Number(lr.pengeluaran) || 0, z: '#,##0' },
-              { t: 'n', f: formula, v: Number(lr.uang) || 0, z: '#,##0' }
-            ]);
-          }
-          const wsL = XLSX.utils.aoa_to_sheet(lAoa);
-          wsL['!cols'] = [
-            { wch: 3 }, { wch: 6 }, { wch: 14 }, { wch: 30 }, { wch: 15 }, { wch: 15 }, { wch: 15 }
-          ];
-          XLSX.utils.book_append_sheet(wb, wsL, lSheetName);
-        }
-      }
     });
 
   XLSX.writeFile(wb, `Uang_Saku_Sanlat_${new Date().toISOString().slice(0, 10)}.xlsx`);
-  showToast('File XLSX berhasil di-export (REKAP + SAKU & LAUNDRY + sheet peserta).');
+  showToast('File XLSX berhasil di-export (format berdampingan Saku & Laundry).');
 }
 
 function importFromXlsx(file) {
@@ -1261,28 +1278,33 @@ function importFromXlsx(file) {
     try {
       const wb = XLSX.read(evt.target.result, { type: 'array' });
       const imported = [];
-      const seenNumbers = new Set();
+      let autoNo = 1;
 
       wb.SheetNames.forEach((sheetName) => {
         const cleanSheet = sheetName.trim();
-        // Abaikan sheet REKAP, duplikat "Copy of ...", atau sheet non-angka
-        if (/^copy\s+of/i.test(cleanSheet) || !/^\d+$/.test(cleanSheet)) {
+        const upperSheet = cleanSheet.toUpperCase();
+        // Lewati sheet tanpa nama (hanya angka seperti 4, 5, 20, 26), REKAP, SAKU & LAUNDRY, atau Copy of ...
+        if (
+          !cleanSheet ||
+          /^\d+$/.test(cleanSheet) ||
+          /^copy\s+of/i.test(cleanSheet) ||
+          upperSheet === 'REKAP' ||
+          upperSheet === 'SAKU & LAUNDRY'
+        ) {
           return;
         }
-        const partNo = parseInt(cleanSheet, 10);
-        if (seenNumbers.has(partNo)) return;
-        seenNumbers.add(partNo);
 
         const ws = wb.Sheets[sheetName];
         const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
 
-        let partName = `Peserta ${partNo}`;
+        let partName = cleanSheet;
         let headerIdx = -1;
-        let colOffset = 0;
+        let sakuCol = 1;    // Default B
+        let laundryCol = -1; // Default I (8)
 
         for (let i = 0; i < Math.min(rows.length, 15); i++) {
           const row = rows[i];
-          for (let c = 0; c < Math.min(row.length, 5); c++) {
+          for (let c = 0; c < Math.min(row.length, 12); c++) {
             const cell = String(row[c] || '').trim();
             if (/^NAMA\s*:/i.test(cell)) {
               const inlineName = cell.replace(/^NAMA\s*:\s*/i, '').trim();
@@ -1291,70 +1313,88 @@ function importFromXlsx(file) {
               else if (nextCell) partName = nextCell;
             }
             if (cell.toUpperCase() === 'NO' && String(row[c + 1] || '').trim().toUpperCase() === 'TANGGAL') {
-              headerIdx = i;
-              colOffset = c;
-              break;
+              if (headerIdx < 0) {
+                headerIdx = i;
+                sakuCol = c;
+              } else if (laundryCol < 0 && c > sakuCol + 4) {
+                laundryCol = c;
+              }
             }
           }
-          if (headerIdx >= 0) break;
         }
 
-        const parsedRows = [];
+        const sakuRows = [];
+        const laundryRows = [];
         const startIdx = headerIdx >= 0 ? headerIdx + 1 : 5;
+
         for (let i = startIdx; i < rows.length; i++) {
           const r = rows[i];
           if (!r || r.length === 0) continue;
-          const rowNo = parseInt(r[colOffset], 10);
-          if (!rowNo && parsedRows.length >= DEFAULT_ROW_COUNT) continue;
 
-          const tanggal = formatExcelDate(r[colOffset + 1]);
-          const keterangan = String(r[colOffset + 2] || '').trim();
-          const pemasukan = parseNumberCell(r[colOffset + 3]);
-          const pengeluaran = parseNumberCell(r[colOffset + 4]);
+          // Saku
+          const sTgl = formatExcelDate(r[sakuCol + 1]);
+          const sKet = String(r[sakuCol + 2] || '').trim();
+          const sIn = parseNumberCell(r[sakuCol + 3]);
+          const sOut = parseNumberCell(r[sakuCol + 4]);
+          if (sTgl || sKet || sIn > 0 || sOut > 0) {
+            sakuRows.push({
+              no: sakuRows.length + 1,
+              tanggal: sTgl,
+              keterangan: sKet,
+              pemasukan: sIn,
+              pengeluaran: sOut,
+              pos: 'SAKU'
+            });
+          }
 
-          parsedRows.push({
-            no: parsedRows.length + 1,
-            tanggal,
-            keterangan,
-            pemasukan,
-            pengeluaran,
-            pos: 'SAKU'
-          });
+          // Laundry (kolom I-N bila ada)
+          if (laundryCol >= 0) {
+            const lTgl = formatExcelDate(r[laundryCol + 1]);
+            const lKet = String(r[laundryCol + 2] || '').trim();
+            const lIn = parseNumberCell(r[laundryCol + 3]);
+            const lOut = parseNumberCell(r[laundryCol + 4]);
+            if (lTgl || lKet || lIn > 0 || lOut > 0) {
+              laundryRows.push({
+                no: laundryRows.length + 1,
+                tanggal: lTgl,
+                keterangan: lKet,
+                pemasukan: lIn,
+                pengeluaran: lOut,
+                pos: 'LAUNDRY'
+              });
+            }
+          }
         }
 
-        while (parsedRows.length < DEFAULT_ROW_COUNT) {
-          parsedRows.push({
-            no: parsedRows.length + 1,
-            tanggal: '',
-            keterangan: '',
-            pemasukan: 0,
-            pengeluaran: 0,
-            pos: 'SAKU'
-          });
+        while (sakuRows.length < DEFAULT_ROW_COUNT) {
+          sakuRows.push({ no: sakuRows.length + 1, tanggal: '', keterangan: '', pemasukan: 0, pengeluaran: 0, pos: 'SAKU' });
+        }
+        while (laundryRows.length < DEFAULT_ROW_COUNT) {
+          laundryRows.push({ no: laundryRows.length + 1, tanggal: '', keterangan: '', pemasukan: 0, pengeluaran: 0, pos: 'LAUNDRY' });
         }
 
+        const partNo = autoNo++;
         imported.push({
           id: `p-${partNo}`,
           no: partNo,
           name: partName,
           archived: false,
-          rows: parsedRows,
-          laundryRows: createEmptyRows(DEFAULT_ROW_COUNT, 'LAUNDRY')
+          rows: sakuRows,
+          laundryRows
         });
       });
 
       if (imported.length === 0) {
-        alert('Tidak ditemukan sheet bernomor (1-20) yang valid pada file XLSX.');
+        alert('Tidak ditemukan sheet peserta bernama yang valid pada file XLSX.');
         return;
       }
 
-      imported.sort((a, b) => a.no - b.no);
       state.participants = imported;
       state.selectedParticipantId = imported[0].id;
       saveState();
       resetFormEditMode(imported[0]);
       renderAll();
-      showToast(`Berhasil import ${imported.length} buku saku peserta dari XLSX.`);
+      showToast(`Berhasil import ${imported.length} peserta bernama (sheet tanpa nama dilewati).`);
     } catch (err) {
       console.error(err);
       alert('Gagal membaca file XLSX. Pastikan format file valid.');
